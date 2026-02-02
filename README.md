@@ -18,7 +18,15 @@ The documentation website is at [metaworld.farama.org](https://metaworld.farama.
 
 ## Installation
 
-To install Meta-World, use `pip install metaworld`
+To install Meta-World, create a conda environment and install locally:
+
+```sh
+mamba create -n metaworld python=3.11
+mamba activate metaworld
+git clone https://gitlab.com/nct_tso_public/robot-simulation/metaworldplus.git
+cd metaworldplus
+pip install -e .
+```
 
 We support and test for Python 3.8, 3.9, 3.10, 3.11 on Linux and macOS. We will accept PRs related to Windows, but do not officially support it.
 

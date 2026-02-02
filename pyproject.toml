@@ -9,7 +9,7 @@ version = "3.0.0"
 description = "Collections of robotics environments geared towards benchmarking multi-task and meta reinforcement learning."
 readme = "README.md"
 requires-python = ">= 3.10"
-authors = [{ name = "Farama Foundation", email = "contact@farama.org" }]
+authors = [{ name = "Ariel Rodriguez", email = "ariel.rodriguezjimenez@nct-dresden.de" }]
 license = { text = "MIT License" }
 keywords = ["Reinforcement Learning", "game", "RL", "AI", "gymnasium"]
 classifiers = [
@@ -35,12 +35,6 @@ dependencies = [
 # Update dependencies in `all` if any are added or removed
 testing = ["ipdb", "memory_profiler", "pyquaternion==0.9.5", "pytest>=4.4.0"]
 dev = ["black", "isort", "mypy"]
-
-[project.urls]
-Homepage = "https://farama.org"
-Repository = "https://github.com/Farama-Foundation/Metaworld"
-Documentation = "https://metaworld.github.io/"
-"Bug Report" = "https://github.com/Farama-Foundation/Metaworld/issues"
 
 [tool.setuptools]
 include-package-data = true
