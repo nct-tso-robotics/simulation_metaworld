@@ -4,6 +4,10 @@
 [![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://pre-commit.com/)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 
+> **Fork Information**
+> This repository is forked from [Farama-Foundation/Metaworld](https://github.com/Farama-Foundation/Metaworld)
+> Based on commit: [`918cd0d3abb6c45f213d72730a06ef119d84218e`](https://github.com/Farama-Foundation/Metaworld/commit/918cd0d3abb6c45f213d72730a06ef119d84218e)
+
 <p align="center">
     <img src="https://github.com/reginald-mclean/Metaworld/blob/newReadMe/metaworld-text-banner.svg" width="500px"/>
 </p>
