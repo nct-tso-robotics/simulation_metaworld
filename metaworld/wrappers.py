@@ -407,8 +407,22 @@ class BenchmarkWrapper(gym.Wrapper):
 
         return obs
 
+    def _find_time_limit(self):
+        current = self.env
+        while isinstance(current, gym.Wrapper):
+            if hasattr(current, "_max_episode_steps") and hasattr(current, "_elapsed_steps"):
+                return current
+            current = current.env  
+        return None
+
     def reset(self, *, seed: int | None = None, options: dict | None = None):
         obs, info = self.env.reset(seed=seed, options=options)
+        new_max = np.random.randint(100, 401)     
+        time_limit = self._find_time_limit()
+        if time_limit is not None:
+            print(time_limit._max_episode_steps)
+            time_limit._max_episode_steps = new_max
+
         # Re-set after reset since set_task() sets _freeze_rand_vec = True
         self.unwrapped._freeze_rand_vec = False
         obs = self._format_raw_obs(obs)
@@ -429,25 +443,9 @@ class BenchmarkWrapper(gym.Wrapper):
             truncated (bool): Whether the episode was truncated due to a time limit.
             info (Dict[str, Any]): Additional environment info.
         """
-        obs, reward, done, truncated, info = self.env.step(action)
-
-        # Determine whether the task was successful
-        is_success = bool(info.get("success", 0))
-        terminated = done or is_success
-        info.update(
-            {
-                "done": done,
-                "is_success": is_success,
-            }
-        )
+        obs, reward, terminated, truncated, info = self.env.step(action)
 
         # Format the raw observation into the expected structure
         obs = self._format_raw_obs(obs)
-        if terminated:
-            info["final_info"] = {
-                "done": bool(done),
-                "is_success": bool(is_success),
-            }
-            self.reset()
 
         return obs, reward, terminated, truncated, info
