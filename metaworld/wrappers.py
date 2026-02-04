@@ -9,6 +9,7 @@ from numpy.typing import NDArray
 
 from metaworld.sawyer_xyz_env import SawyerXYZEnv
 from metaworld.types import Task
+from metaworld.env_dict import TASK_DESCRIPTIONS, CLS_NAME_TO_TASK_NAME
 
 
 class OneHotWrapper(gym.ObservationWrapper, gym.utils.RecordConstructorArgs):
@@ -320,3 +321,133 @@ def set_env_rng(env: SawyerXYZEnv, state: dict[str, dict]) -> None:
     env.action_space.np_random.bit_generator.state = state["action_space_rng_state"]
     env.observation_space.np_random.bit_generator.state = state["obs_space_rng_state"]
     env.goal_space.np_random.bit_generator.state = state["goal_space_rng_state"]  # type: ignore
+
+
+class BenchmarkWrapper(gym.Wrapper):
+    """Wrapper that randomizes goal positions on each reset and formats observations.
+
+    By default, Meta-World freezes goal positions after set_task() is called.
+    This wrapper ensures goals are randomized on each reset.
+
+    Applies corner2 camera position (similar to https://arxiv.org/pdf/2206.14244).
+    """
+
+    def __init__(self, env: Env):
+        super().__init__(env)
+        self.unwrapped._freeze_rand_vec = False
+
+        # Adjust camera position for corner2 (similar to https://arxiv.org/pdf/2206.14244)
+        self.unwrapped.model.cam_pos[2] = [0.75, 0.075, 0.7]
+
+        # Get image dimensions from unwrapped env
+        width = getattr(self.unwrapped, 'width', 480)
+        height = getattr(self.unwrapped, 'height', 480)
+
+        # Define the new observation space as a Dict
+        # Note: language_instruction is a string, represented as Text space
+        self._observation_space = gym.spaces.Dict({
+            "pixels": gym.spaces.Box(low=0, high=255, shape=(height, width, 3), dtype=np.uint8),
+            "agent_pos": gym.spaces.Box(low=-np.inf, high=np.inf, shape=(4,), dtype=np.float32),
+            "language_instruction": gym.spaces.Text(max_length=200),
+        })
+
+    @property
+    def observation_space(self):
+        return self._observation_space
+
+    @property
+    def render_mode(self):
+        return self.env.render_mode
+
+    def render(self):
+        """Render the environment, ensuring the MuJoCo context is current.
+
+        See: https://mujoco.readthedocs.io/en/stable/python.html?highlight=make_current
+        """
+        mujoco_renderer = self.unwrapped.mujoco_renderer
+        # Handle different MuJoCo/Gymnasium versions
+        if hasattr(mujoco_renderer, 'make_context_current'):
+            mujoco_renderer.make_context_current()
+        elif hasattr(mujoco_renderer, '_get_viewer'):
+            viewer = mujoco_renderer._get_viewer(self.render_mode)
+            if hasattr(viewer, 'make_context_current'):
+                viewer.make_context_current()
+            else:
+                raise AttributeError(
+                    "Could not find 'make_context_current' method on MuJoCo viewer. "
+                    "Please ensure you have a compatible version of MuJoCo installed."
+                )
+        else:
+            raise AttributeError(
+                "Could not find 'make_context_current' method on MujocoRenderer. "
+                "Please ensure you have a compatible version of MuJoCo installed."
+            )
+        return self.env.render()
+
+    def _format_raw_obs(self, raw_obs: np.ndarray):
+        image = None
+        if self.env is not None:
+            image = self.render()
+            # NOTE: The corner2 camera in MetaWorld environments outputs images with both axes inverted.
+            image = np.flip(image, (0, 1))
+
+        # Extract agent position (first 4 dims)
+        agent_pos = raw_obs[:4].astype(np.float32)
+
+        # Get task name from the unwrapped environment's class name
+        cls_name = self.unwrapped.task_name  # e.g., "SawyerReachEnvV3"
+        task_name = CLS_NAME_TO_TASK_NAME.get(cls_name, "unknown")  # e.g., "reach-v3"
+        language_instruction = TASK_DESCRIPTIONS.get(task_name, f"Complete the {task_name} task.")
+
+        obs = {
+            "pixels": image.copy() if image is not None else None,
+            "agent_pos": agent_pos,
+            "language_instruction": language_instruction,
+        }
+
+        return obs
+
+    def reset(self, *, seed: int | None = None, options: dict | None = None):
+        obs, info = self.env.reset(seed=seed, options=options)
+        # Re-set after reset since set_task() sets _freeze_rand_vec = True
+        self.unwrapped._freeze_rand_vec = False
+        obs = self._format_raw_obs(obs)
+        info = {"is_success": False}
+        return obs, info
+
+    def step(self, action: np.ndarray):
+        """
+        Perform one environment step.
+
+        Args:
+            action (np.ndarray): The action to execute, must be 1-D with shape (action_dim,).
+
+        Returns:
+            observation (dict): The formatted observation after the step.
+            reward (float): The scalar reward for this step.
+            terminated (bool): Whether the episode terminated successfully.
+            truncated (bool): Whether the episode was truncated due to a time limit.
+            info (Dict[str, Any]): Additional environment info.
+        """
+        obs, reward, done, truncated, info = self.env.step(action)
+
+        # Determine whether the task was successful
+        is_success = bool(info.get("success", 0))
+        terminated = done or is_success
+        info.update(
+            {
+                "done": done,
+                "is_success": is_success,
+            }
+        )
+
+        # Format the raw observation into the expected structure
+        obs = self._format_raw_obs(obs)
+        if terminated:
+            info["final_info"] = {
+                "done": bool(done),
+                "is_success": bool(is_success),
+            }
+            self.reset()
+
+        return obs, reward, terminated, truncated, info

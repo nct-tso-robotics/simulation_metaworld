@@ -23,6 +23,62 @@ EnvArgsKwargsDict: TypeAlias = (
     "Dict[str, Dict[Literal['args', 'kwargs'], Union[List, Dict]]]"
 )
 
+TASK_DESCRIPTIONS: dict[str, str] = {
+    "assembly-v3": "Pick up a nut and place it onto a peg.",
+    "basketball-v3": "Dunk the basketball into the basket.",
+    "bin-picking-v3": "Pick up the puck from the bin.",
+    "box-close-v3": "Close the box by pushing the lid.",
+    "button-press-topdown-v3": "Press the button from the top.",
+    "button-press-topdown-wall-v3": "Press the button from the top with a wall present.",
+    "button-press-v3": "Press the button.",
+    "button-press-wall-v3": "Press the button with a wall present.",
+    "coffee-button-v3": "Press the coffee machine button.",
+    "coffee-pull-v3": "Pull the coffee mug to the target location.",
+    "coffee-push-v3": "Push the coffee mug to the target location.",
+    "dial-turn-v3": "Turn the dial to the target angle.",
+    "disassemble-v3": "Remove the nut from the peg.",
+    "door-close-v3": "Close the door by pushing it.",
+    "door-lock-v3": "Lock the door by rotating the lock.",
+    "door-open-v3": "Open the door by pulling the handle.",
+    "door-unlock-v3": "Unlock the door by rotating the lock.",
+    "hand-insert-v3": "Insert the hand into the hole.",
+    "drawer-close-v3": "Close the drawer by pushing it.",
+    "drawer-open-v3": "Open the drawer by pulling it.",
+    "faucet-open-v3": "Open the faucet by rotating the handle.",
+    "faucet-close-v3": "Close the faucet by rotating the handle.",
+    "hammer-v3": "Hammer the nail into the board.",
+    "handle-press-side-v3": "Press the handle from the side.",
+    "handle-press-v3": "Press the handle down.",
+    "handle-pull-side-v3": "Pull the handle from the side.",
+    "handle-pull-v3": "Pull the handle up.",
+    "lever-pull-v3": "Pull the lever down.",
+    "peg-insert-side-v3": "Insert the peg into the hole from the side.",
+    "pick-place-wall-v3": "Pick and place the object over a wall.",
+    "pick-out-of-hole-v3": "Pick the puck out of the hole.",
+    "reach-v3": "Reach the target position with the gripper.",
+    "push-back-v3": "Push the puck backwards to the target.",
+    "push-v3": "Push the puck to the target location.",
+    "pick-place-v3": "Pick up the puck and place it at the target.",
+    "plate-slide-v3": "Slide the plate to the target location.",
+    "plate-slide-side-v3": "Slide the plate sideways to the target.",
+    "plate-slide-back-v3": "Slide the plate backwards to the target.",
+    "plate-slide-back-side-v3": "Slide the plate backwards and sideways.",
+    "peg-unplug-side-v3": "Unplug the peg from the side.",
+    "soccer-v3": "Kick the soccer ball into the goal.",
+    "stick-push-v3": "Use the stick to push the object.",
+    "stick-pull-v3": "Use the stick to pull the object.",
+    "push-wall-v3": "Push the puck to the target with a wall present.",
+    "reach-wall-v3": "Reach the target position with a wall present.",
+    "shelf-place-v3": "Place the object on the shelf.",
+    "sweep-into-v3": "Sweep the object into the hole.",
+    "sweep-v3": "Sweep the object to the target location.",
+    "window-open-v3": "Open the window by sliding it.",
+    "window-close-v3": "Close the window by sliding it.",
+}
+
+# Mapping from class name to task name
+CLS_NAME_TO_TASK_NAME: dict[str, str] = {}  # Will be populated after ENV_CLS_MAP is defined
+
 ENV_CLS_MAP = {
     "assembly-v3": envs.SawyerNutAssemblyEnvV3,
     "basketball-v3": envs.SawyerBasketballEnvV3,
@@ -75,6 +131,9 @@ ENV_CLS_MAP = {
     "window-open-v3": envs.SawyerWindowOpenEnvV3,
     "window-close-v3": envs.SawyerWindowCloseEnvV3,
 }
+
+# Populate the reverse mapping: class name -> task name
+CLS_NAME_TO_TASK_NAME = {v.__name__: k for k, v in ENV_CLS_MAP.items()}
 
 
 def _get_env_dict(env_names: Sequence[str]) -> EnvDict:
@@ -326,6 +385,41 @@ MT25_V3_ARGS_KWARGS = _get_args_kwargs(ALL_V3_ENVIRONMENTS, MT25_V3)
 MT50_V3 = ALL_V3_ENVIRONMENTS
 MT50_V3_ARGS_KWARGS = _get_args_kwargs(ALL_V3_ENVIRONMENTS, MT50_V3)
 
+BENCHMARK_EASY_V3 = _get_env_dict(
+    [
+      "button-press-v3", "button-press-topdown-v3", "button-press-topdown-wall-v3",
+      "button-press-wall-v3", "coffee-button-v3", "dial-turn-v3", "door-close-v3",
+      "door-lock-v3", "door-open-v3", "door-unlock-v3", "drawer-close-v3", "drawer-open-v3",
+      "faucet-close-v3", "faucet-open-v3", "handle-press-v3", "handle-press-side-v3",
+      "handle-pull-v3", "handle-pull-side-v3", "lever-pull-v3", "plate-slide-v3",
+      "plate-slide-back-v3", "plate-slide-back-side-v3", "plate-slide-side-v3", "reach-v3",
+      "reach-wall-v3", "window-close-v3", "window-open-v3", "peg-unplug-side-v3"
+    ]
+)
+BENCHMARK_EASY_ARGS_KWARGS = _get_args_kwargs(ALL_V3_ENVIRONMENTS, BENCHMARK_EASY_V3)
+
+BENCHMARK_MEDIUM_V3 = _get_env_dict(
+    [
+      "basketball-v3", "bin-picking-v3", "box-close-v3", "coffee-pull-v3", "coffee-push-v3",
+      "hammer-v3", "peg-insert-side-v3", "push-wall-v3", "soccer-v3", "sweep-v3", "sweep-into-v3"
+    ]
+)
+BENCHMARK_MEDIUM_ARGS_KWARGS = _get_args_kwargs(ALL_V3_ENVIRONMENTS, BENCHMARK_MEDIUM_V3)
+
+BENCHMARK_HARD_V3 = _get_env_dict(
+    [
+      "assembly-v3", "hand-insert-v3", "pick-out-of-hole-v3", "pick-place-v3", "push-v3", "push-back-v3"
+    ]
+)
+BENCHMARK_HARD_ARGS_KWARGS = _get_args_kwargs(ALL_V3_ENVIRONMENTS, BENCHMARK_HARD_V3)
+
+BENCHMARK_VERY_HARD_V3 = _get_env_dict(
+    [
+      "shelf-place-v3", "disassemble-v3", "stick-pull-v3", "stick-push-v3", "pick-place-wall-v3"
+    ]
+)
+BENCHMARK_VERY_HARD_ARGS_KWARGS = _get_args_kwargs(ALL_V3_ENVIRONMENTS, BENCHMARK_VERY_HARD_V3)
+
 # ML Dicts
 
 ML1_V3 = _get_train_test_env_dict(
@@ -463,3 +557,5 @@ ML45_ARGS_KWARGS = {
     "train": _get_args_kwargs(ALL_V3_ENVIRONMENTS, ML45_V3["train"]),
     "test": _get_args_kwargs(ALL_V3_ENVIRONMENTS, ML45_V3["test"]),
 }
+
+

@@ -25,6 +25,7 @@ from metaworld.sawyer_xyz_env import SawyerXYZEnv  # type: ignore
 from metaworld.types import Task  # type: ignore
 from metaworld.wrappers import (
     AutoTerminateOnSuccessWrapper,
+    BenchmarkWrapper,
     CheckpointWrapper,
     NormalizeRewardsExponential,
     OneHotWrapper,
@@ -264,6 +265,61 @@ class MT50(Benchmark):
         self._test_tasks = []
         self._test_classes = []
 
+class BenchmarkEasy(Benchmark):
+
+    def __init__(self, seed=None):
+        super().__init__()
+        self._train_classes = _env_dict.BENCHMARK_EASY_V3
+        self._test_classes = OrderedDict()
+        train_kwargs = _env_dict.BENCHMARK_EASY_ARGS_KWARGS
+        self._train_tasks = _make_tasks(
+            self._train_classes, train_kwargs, _MT_OVERRIDE, seed=seed
+        )
+
+        self._test_tasks = []
+        self._test_classes = []
+
+class BenchmarkMedium(Benchmark):
+
+    def __init__(self, seed=None):
+        super().__init__()
+        self._train_classes = _env_dict.BENCHMARK_MEDIUM_V3
+        self._test_classes = OrderedDict()
+        train_kwargs = _env_dict.BENCHMARK_MEDIUM_ARGS_KWARGS
+        self._train_tasks = _make_tasks(
+            self._train_classes, train_kwargs, _MT_OVERRIDE, seed=seed
+        )
+
+        self._test_tasks = []
+        self._test_classes = []
+
+class BenchmarkHard(Benchmark):
+
+    def __init__(self, seed=None):
+        super().__init__()
+        self._train_classes = _env_dict.BENCHMARK_HARD_V3
+        self._test_classes = OrderedDict()
+        train_kwargs = _env_dict.BENCHMARK_HARD_ARGS_KWARGS
+        self._train_tasks = _make_tasks(
+            self._train_classes, train_kwargs, _MT_OVERRIDE, seed=seed
+        )
+
+        self._test_tasks = []
+        self._test_classes = []
+
+class BenchmarkVeryHard(Benchmark):
+
+    def __init__(self, seed=None):
+        super().__init__()
+        self._train_classes = _env_dict.BENCHMARK_VERY_HARD_V3
+        self._test_classes = OrderedDict()
+        train_kwargs = _env_dict.BENCHMARK_VERY_HARD_ARGS_KWARGS
+        self._train_tasks = _make_tasks(
+            self._train_classes, train_kwargs, _MT_OVERRIDE, seed=seed
+        )
+
+        self._test_tasks = []
+        self._test_classes = []
 
 # ML Benchmarks
 
@@ -416,7 +472,13 @@ def _init_each_env(
     camera_id: int | None = None,
     width: int = 480,
     height: int = 480,
+    use_benchmark_wrapper: bool = False,
 ) -> gym.Env:
+    # BenchmarkWrapper requires corner2 camera and rgb_array render mode
+    if use_benchmark_wrapper:
+        camera_name = "corner2"
+        render_mode = "rgb_array"
+
     env: gym.Env = env_cls(
         reward_function_version=reward_function_version,
         render_mode=render_mode,
@@ -452,6 +514,10 @@ def _init_each_env(
         env = RandomTaskSelectWrapper(env, tasks)
 
     env = CheckpointWrapper(env, f"{env_cls}_{env_id}")
+
+    if use_benchmark_wrapper:
+        env = BenchmarkWrapper(env)
+
     if seed is not None:
         env.action_space.seed(seed)
     return env
@@ -487,6 +553,39 @@ def make_mt_envs(
             default_num_tasks = 25
         else:
             default_num_tasks = 50
+
+        return vectorizer(  # type: ignore
+            [
+                partial(
+                    _init_each_env,
+                    env_cls=env_cls,
+                    tasks=[
+                        task for task in benchmark.train_tasks if task.env_name == name
+                    ],
+                    seed=seed,
+                    env_id=env_id,
+                    num_tasks=num_tasks or default_num_tasks,
+                    **kwargs,
+                )
+                for env_id, (name, env_cls) in enumerate(
+                    benchmark.train_classes.items()
+                )
+            ],  # type: ignore
+            autoreset_mode=autoreset_mode,
+        )
+    elif name in ['BenchmarkEasy', 'BenchmarkMedium', 'BenchmarkHard', 'BenchmarkVeryHard']:
+        benchmark = globals()[name](seed=seed)
+        vectorizer: type[gym.vector.VectorEnv] = getattr(
+            gym.vector, f"{vector_strategy.capitalize()}VectorEnv"
+        )
+        if name == "BenchmarkEasy":
+            default_num_tasks = 28
+        elif name == "BenchmarkMedium":
+            default_num_tasks = 11
+        elif name == "BenchmarkHard":
+            default_num_tasks = 6
+        else:
+            default_num_tasks = 5
 
         return vectorizer(  # type: ignore
             [
@@ -705,7 +804,7 @@ def register_mw_envs() -> None:
         kwargs={},
     )
 
-    for mt_bench in ["MT10", "MT25", "MT50"]:
+    for mt_bench in ["MT10", "MT25", "MT50", 'BenchmarkEasy', 'BenchmarkMedium', 'BenchmarkHard', 'BenchmarkVeryHard']:
         register(
             id=f"Meta-World/{mt_bench}",
             vector_entry_point=lambda _mt_bench=mt_bench, vector_strategy="sync", autoreset_mode=gym.vector.AutoresetMode.SAME_STEP, seed=None, use_one_hot=False, num_envs=None, **kwargs: _mt_bench_vector_entry_point(
