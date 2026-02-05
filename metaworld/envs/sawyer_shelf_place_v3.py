@@ -13,7 +13,6 @@ from metaworld.sawyer_xyz_env import RenderMode, SawyerXYZEnv
 from metaworld.types import InitConfigDict
 from metaworld.utils import reward_utils
 
-
 class SawyerShelfPlaceEnvV3(SawyerXYZEnv):
     def __init__(
         self,

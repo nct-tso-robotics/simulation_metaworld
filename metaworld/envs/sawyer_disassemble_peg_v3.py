@@ -12,7 +12,6 @@ from metaworld.sawyer_xyz_env import RenderMode, SawyerXYZEnv
 from metaworld.types import InitConfigDict
 from metaworld.utils import reward_utils
 
-
 class SawyerNutDisassembleEnvV3(SawyerXYZEnv):
     WRENCH_HANDLE_LENGTH: float = 0.02
 
@@ -79,7 +78,6 @@ class SawyerNutDisassembleEnvV3(SawyerXYZEnv):
             reward_success,
             success,
         ) = self.compute_reward(action, obs)
-
         info = {
             "success": float(success),
             "near_object": reward_ready,

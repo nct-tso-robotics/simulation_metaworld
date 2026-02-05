@@ -407,26 +407,12 @@ class BenchmarkWrapper(gym.Wrapper):
 
         return obs
 
-    def _find_time_limit(self):
-        current = self.env
-        while isinstance(current, gym.Wrapper):
-            if hasattr(current, "_max_episode_steps") and hasattr(current, "_elapsed_steps"):
-                return current
-            current = current.env  
-        return None
-
     def reset(self, *, seed: int | None = None, options: dict | None = None):
         obs, info = self.env.reset(seed=seed, options=options)
-        new_max = np.random.randint(100, 401)     
-        time_limit = self._find_time_limit()
-        if time_limit is not None:
-            print(time_limit._max_episode_steps)
-            time_limit._max_episode_steps = new_max
-
+        
         # Re-set after reset since set_task() sets _freeze_rand_vec = True
         self.unwrapped._freeze_rand_vec = False
         obs = self._format_raw_obs(obs)
-        info = {"is_success": False}
         return obs, info
 
     def step(self, action: np.ndarray):
@@ -444,6 +430,11 @@ class BenchmarkWrapper(gym.Wrapper):
             info (Dict[str, Any]): Additional environment info.
         """
         obs, reward, terminated, truncated, info = self.env.step(action)
+        
+        # For fair benchmarking, we set terminated to true when there is a success.
+        # This is the same behaviour that lerobot does in their code.
+        # https://github.com/huggingface/lerobot/blob/main/src/lerobot/envs/metaworld.py
+        terminated = info['success']
 
         # Format the raw observation into the expected structure
         obs = self._format_raw_obs(obs)

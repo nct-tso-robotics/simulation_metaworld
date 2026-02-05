@@ -39,12 +39,20 @@ logging.basicConfig(
 )
 
 # Mapping from benchmark name to class and default number of tasks
-BENCHMARK_CONFIG = {
-    "easy": {"class": BenchmarkEasy,  "max_steps": 500},
-    "medium": {"class": BenchmarkMedium,  "max_steps": 500},
-    "hard": {"class": BenchmarkHard,  "max_steps": 500},
-    "very_hard": {"class": BenchmarkVeryHard, "max_steps": 500},
-    "mt50": {"class": MT50, "max_steps": 50}
+BENCHMARK_CLASSES = {
+    "easy": BenchmarkEasy,
+    "medium": BenchmarkMedium,
+    "hard": BenchmarkHard,
+    "very_hard": BenchmarkVeryHard,
+    "mt50": MT50,
+}
+
+BENCHMARK_ENV_IDS = {
+    "easy": "BenchmarkEasy",
+    "medium": "BenchmarkMedium",
+    "hard": "BenchmarkHard",
+    "very_hard": "BenchmarkVeryHard",
+    "mt50": "MT50"
 }
 
 
@@ -54,68 +62,38 @@ class VectorizedEpisodeState:
     def __init__(
         self,
         num_envs: int,
-        max_timesteps: int = 500,
         max_resets_per_env: int = 100,
         env_names: list[str] | None = None,
+        output_folder: Path = None,
     ):
         self.num_envs = num_envs
-        self.max_timesteps = max_timesteps
         self.max_resets_per_env = max_resets_per_env
         self.env_names = env_names if env_names is not None else []
 
-        # Initialize arrays based on num_envs
-        self.timesteps = np.zeros(num_envs, dtype=np.int32)
-        self.dones = np.zeros(num_envs, dtype=bool)
-        self.successes = np.zeros(num_envs, dtype=np.int32)
-        self.trials = np.zeros(num_envs, dtype=np.int32)              
+        self.successes = np.zeros(num_envs, dtype=np.int32)        
         self.reset_counts = np.zeros(num_envs, dtype=np.int32)
-        self.active = np.ones(num_envs, dtype=bool)  # All active initially
+        self.active = np.ones(num_envs, dtype=bool)
 
         self.frame_buffers = [[] for _ in range(num_envs)]
         self.current_language = [None] * num_envs
 
-    def reset_env(self, env_idx: int):
-        """Reset tracking for a specific environment."""
-        self.timesteps[env_idx] = 0
-        self.dones[env_idx] = False
-        self.successes[env_idx] = False
-        self.reset_counts[env_idx] += 1
-        self.trials[env_idx] += 1                                      
-        # Mark as inactive if max resets reached
-        if self.reset_counts[env_idx] >= self.max_resets_per_env:
-            self.active[env_idx] = False
-
-    def reset_all(self):
-        """Reset tracking for all environments."""
-        self.timesteps[:] = 0
-        self.dones[:] = False
-        # Don't reset successes - they accumulate across all episodes
-        # Don't reset reset_counts - they track total resets
-        # Active status determined by reset_counts vs max_resets_per_env
+        self.output_folder = output_folder
+        self.output_folder.mkdir(parents=True, exist_ok=True)
 
     def deactivate_env(self, env_idx: int):
         """Mark an environment as inactive."""
         self.active[env_idx] = False
 
-    def can_reset(self, env_idx: int) -> bool:
-        """Check if an environment can still be reset."""
+    def env_hit_max_reset(self, env_idx: int):
         return self.reset_counts[env_idx] < self.max_resets_per_env
 
     def get_active_indices(self) -> np.ndarray:
         """Get indices of active environments."""
         return np.where(self.active)[0]
 
-    def num_active(self) -> int:
-        """Get number of active environments."""
-        return int(np.sum(self.active))
-
     def all_inactive(self) -> bool:
         """Check if all environments are inactive."""
         return not np.any(self.active)
-
-    def all_max_resets_reached(self) -> bool:
-        """Check if all environments have reached max resets."""
-        return np.all(self.reset_counts >= self.max_resets_per_env)
 
     def start_new_episode(self, env_idx: int, language: str | None = None):
         self.frame_buffers[env_idx] = []
@@ -125,7 +103,24 @@ class VectorizedEpisodeState:
         if self.active[env_idx]:
             self.frame_buffers[env_idx].append(frame)
 
-    def save_video(self, env_idx: int, success: bool, output_folder: str):
+    def save_report(self):
+        total_success = 0
+        lines = ["task,success_rate"]
+
+        for i in range(self.num_envs):
+            s = self.successes[i]
+            rate = s / self.max_resets_per_env
+            lines.append(f"{self.env_names[i]},{rate:.4f}")
+            total_success += s
+
+        overall = total_success / ( self.max_resets_per_env * self.num_envs )
+        lines.append(f"total,{overall:.4f}")
+
+        path = self.output_folder / "results.csv"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        logging.info(f"Results saved → {path}")
+
+    def save_video(self, env_idx: int, success: bool):
         frames = self.frame_buffers[env_idx]
         if len(frames) < 5:  # minimal length filter
             self.frame_buffers[env_idx] = []
@@ -136,7 +131,7 @@ class VectorizedEpisodeState:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         status = "success" if success else "fail"
         filename = f"{ts}_{status}_{lang}.mp4"
-        path = Path(output_folder) / filename
+        path = self.output_folder / filename
 
         try:
             h, w = frames[0].shape[:2]
@@ -164,7 +159,7 @@ class MetaWorldServer(SocketServer):
     def __init__(
         self,
         benchmark_name: Literal["easy", "medium", "hard", "very_hard", "mt50"] = "easy",
-        output_folder: str = "./videos",                           
+        output_folder: str = None,                           
         ip_address: str = "127.0.0.1",
         port: int = 5555,
         resolution: int = 480,
@@ -176,20 +171,18 @@ class MetaWorldServer(SocketServer):
         super().__init__(ip_address=ip_address, port=port, max_workers=max_workers)
         self.benchmark_name = benchmark_name.lower()
         self.output_folder = Path(output_folder)                   
-        self.output_folder.mkdir(parents=True, exist_ok=True)      
-        self.resolution = resolution
         self.compression_type = compression_type
         self.seed = seed
         self.max_resets_per_env = max_resets_per_env
+        self.resolution = resolution
 
-        if self.benchmark_name not in BENCHMARK_CONFIG:
+        if self.benchmark_name not in BENCHMARK_CLASSES:
             raise ValueError(
                 f"Invalid benchmark name '{benchmark_name}'. "
-                f"Available: {list(BENCHMARK_CONFIG.keys())}"
+                f"Available: {list(BENCHMARK_CLASSES.keys())}"
             )
 
-        self.config = BENCHMARK_CONFIG[self.benchmark_name]
-        self.max_timesteps = self.config["max_steps"]
+        self.env_class = BENCHMARK_CLASSES[self.benchmark_name]
 
         self.vec_env: gym.vector.VectorEnv | None = None
         self.current_obs: dict | None = None
@@ -210,19 +203,11 @@ class MetaWorldServer(SocketServer):
         self.add_route(MetaWorldRoutes.SEND_ACTION.value, self.handle_request, blocking=True)
 
     def _init_benchmark(self) -> None:
-        benchmark_class = self.config["class"]
-        benchmark_name_map = {
-            "easy": "BenchmarkEasy",
-            "medium": "BenchmarkMedium",
-            "hard": "BenchmarkHard",
-            "very_hard": "BenchmarkVeryHard",
-            "mt50": "MT50"
-        }
 
         logging.info(f"Creating vectorized environment for {self.benchmark_name}...")
 
         self.vec_env = gym.make_vec(
-            f'Meta-World/{benchmark_name_map[self.benchmark_name]}',
+            f'Meta-World/{BENCHMARK_ENV_IDS[self.benchmark_name]}',
             use_benchmark_wrapper=True,
             vector_strategy='sync',
             seed=self.seed,
@@ -230,15 +215,15 @@ class MetaWorldServer(SocketServer):
             height=self.resolution
         )
 
-        benchmark = benchmark_class(seed=self.seed)
+        benchmark = self.env_class(seed=self.seed)
         env_names = list(benchmark.train_classes.keys())
         self.num_envs = len(env_names)
 
         self.episode_state = VectorizedEpisodeState(
             num_envs=self.num_envs,
-            max_timesteps=self.max_timesteps,
             max_resets_per_env=self.max_resets_per_env,
             env_names=env_names,
+            output_folder=self.output_folder
         )
 
         logging.info(f"Loaded benchmark with {self.num_envs} environments: {env_names}")
@@ -251,7 +236,6 @@ class MetaWorldServer(SocketServer):
 
         obs, _ = self.vec_env.reset(seed=self.seed)
         self.current_obs = obs
-        self.episode_state.reset_all()
 
         langs = obs.get("language_instruction", [None] * self.num_envs)
         for i in range(self.num_envs):
@@ -279,10 +263,9 @@ class MetaWorldServer(SocketServer):
         self, obs: dict, request_data: dict
     ) -> dict[str, Any]:
         active_indices = self.episode_state.get_active_indices()
-        num_active = len(active_indices)
 
         response: dict[str, Any] = {
-            MetaWorldResponseKeys.STATUS.value: MetaWorldStatus.FINISHED.value if num_active == 0 else MetaWorldStatus.WAITING_ACTION.value,
+            MetaWorldResponseKeys.STATUS.value: MetaWorldStatus.FINISHED.value if self.episode_state.all_inactive() else MetaWorldStatus.WAITING_ACTION.value,
             MetaWorldResponseKeys.COMPRESSION_TYPE.value: self.compression_type,
             MetaWorldResponseKeys.IMAGE_HEIGHT.value: int(self.resolution),
             MetaWorldResponseKeys.IMAGE_WIDTH.value: int(self.resolution),
@@ -319,7 +302,7 @@ class MetaWorldServer(SocketServer):
     def _handle_get_observation(self, request_data: dict) -> tuple[bool, dict]:
         if self.current_obs is None:
             return False, {
-                MetaWorldResponseKeys.ERROR_MSG.value: "No observation available. Reset environments first."
+                MetaWorldResponseKeys.ERROR_MSG.value: "No observation available. Environments have not been reset."
             }
         response = self._build_observation_response(self.current_obs, request_data)
         return True, response
@@ -335,7 +318,7 @@ class MetaWorldServer(SocketServer):
         active_indices = self.episode_state.get_active_indices()
         num_active = len(active_indices)
 
-        if num_active == 0:
+        if self.episode_state.all_inactive():
             return False, {
                 MetaWorldResponseKeys.STATUS.value: MetaWorldStatus.FINISHED.value,
                 MetaWorldResponseKeys.ERROR_MSG.value: "All environments are inactive",
@@ -351,9 +334,7 @@ class MetaWorldServer(SocketServer):
         full_actions = np.zeros((self.num_envs, actions.shape[1]), dtype=actions.dtype)
         full_actions[active_indices] = actions
 
-        obs, rewards, terminateds, truncateds, infos = self._step_env(full_actions)
-
-        self.episode_state.timesteps[active_indices] += 1
+        obs, _, terminateds, truncateds, infos = self._step_env(full_actions)
 
         environments_reset = []
 
@@ -362,20 +343,21 @@ class MetaWorldServer(SocketServer):
 
             if done:
                 environments_reset.append(int(env_idx))
-
+                
                 success = False
+
                 if "final_info" in infos and env_idx < len(infos["final_info"]):
                     success = infos['final_info']['success'][env_idx]
                     if success:
                         self.episode_state.successes[env_idx] += 1
 
                 self.episode_state.save_video(
-                    env_idx, success, str(self.output_folder)
+                    env_idx, success
                 )
 
                 self.episode_state.reset_counts[env_idx] += 1
 
-                if not self.episode_state.can_reset(env_idx):
+                if not self.episode_state.env_hit_max_reset(env_idx):
                     self.episode_state.deactivate_env(env_idx)
                     logging.info(
                         f"Environment {env_idx} ({self.episode_state.env_names[env_idx]}) "
@@ -383,8 +365,6 @@ class MetaWorldServer(SocketServer):
                         f"Successes: {self.episode_state.successes[env_idx]}/{self.max_resets_per_env}"
                     )
                 else:
-                    self.episode_state.timesteps[env_idx] = 0
-                    self.episode_state.dones[env_idx] = False
                     new_lang = obs.get("language_instruction", [None] * self.num_envs)[env_idx]
                     self.episode_state.start_new_episode(env_idx, new_lang)
 
@@ -394,29 +374,9 @@ class MetaWorldServer(SocketServer):
         if self.episode_state.all_inactive():
             response[MetaWorldResponseKeys.STATUS.value] = MetaWorldStatus.FINISHED.value
             logging.info("All environments have completed max resets.")
-            self._save_final_csv()
+            self.episode_state.save_report()
 
         return True, response
-
-    def _save_final_csv(self):
-        total_success = 0
-        total_trials = 0
-        lines = ["task,success_rate"]
-
-        for i in range(self.num_envs):
-            s = self.episode_state.successes[i]
-            t = self.episode_state.trials[i]
-            rate = s / t if t > 0 else 0.0
-            lines.append(f"{self.episode_state.env_names[i]},{rate:.4f}")
-            total_success += s
-            total_trials += t
-
-        overall = total_success / total_trials if total_trials > 0 else 0.0
-        lines.append(f"total,{overall:.4f}")
-
-        path = self.output_folder / "results.csv"
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        logging.info(f"Results saved → {path}")
 
     def handle_request(self, request_data: dict) -> tuple[bool, dict]:
         route_name = request_data.get(MetaWorldRequestKeys.ROUTE_NAME.value, None)
@@ -437,7 +397,7 @@ class MetaWorldServer(SocketServer):
         if not success:
             response[MetaWorldResponseKeys.STATUS.value] = MetaWorldStatus.ERROR.value
         self.reply_socket.send_string(json.dumps(response))
-        return route, self.episode_state.dones.copy(), self.episode_state.successes.copy()
+        return route
 
     def shutdown(self) -> None:
         logging.info("Shutting down MetaWorldServer...")
@@ -453,12 +413,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="MetaWorld Policy Server")
     parser.add_argument("--benchmark", type=str, default="easy",
                         choices=["easy", "medium", "hard", "very_hard", "mt50"])
-    parser.add_argument("--output-folder", type=str, default="./videos")  
+    parser.add_argument("--output-folder", type=str, required=True)  
     parser.add_argument("--ip", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=5555)
     parser.add_argument("--resolution", type=int, default=480)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--max-resets", type=int, default=100)
+    parser.add_argument("--num-trials", type=int, default=100)
     parser.add_argument("--compression", type=str, default="raw",
                         choices=["raw", "jpeg", "png"])
 
@@ -471,15 +431,15 @@ if __name__ == "__main__":
         port=args.port,
         resolution=args.resolution,
         seed=args.seed,
-        max_resets_per_env=args.max_resets,
+        max_resets_per_env=args.num_trials,
         compression_type=args.compression,
     )
 
     try:
         logging.info("Server ready. Waiting for client connections...")
         while True:
-            route, dones, successes = server.handle_client_request()
-            if server.episode_state.all_max_resets_reached():
+            route = server.handle_client_request()
+            if server.episode_state.all_inactive():
                 logging.info("All environments have reached max resets. Shutting down.")
                 break
     except KeyboardInterrupt:
