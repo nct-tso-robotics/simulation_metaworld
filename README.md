@@ -18,11 +18,19 @@ The documentation website is at [metaworld.farama.org](https://metaworld.farama.
 
 ## Installation
 
-To install Meta-World, create a conda environment and install locally:
+To install Meta-World, create a conda environment and install the dependencies:
 
 ```sh
 mamba create -n metaworld python=3.11
 mamba activate metaworld
+
+# Install imitation-learning-toolkit (required dependency)
+git clone https://gitlab.com/nct_tso_public/imitation-learning-toolkit.git
+cd imitation-learning-toolkit
+pip install -e .
+cd ..
+
+# Install Meta-World
 git clone https://gitlab.com/nct_tso_public/robot-simulation/metaworldplus.git
 cd metaworldplus
 pip install -e .
@@ -181,6 +189,100 @@ import metaworld
 envs = gym.make_vec('Meta-World/custom-mt-envs',vector_strategy='sync', envs_list=['env_name_1-v3', 'env_name_2-v3', 'env_name_3-v3'], seed=seed) # or vector_strategy='async'
 envs = gym.make_vec('Meta-World/custom-ml-envs',vector_strategy='sync', envs_list=['env_name_1-v3', 'env_name_2-v3', 'env_name_3-v3'], seed=seed) # or vector_strategy='async'
 ```
+
+## Imitation Learning Benchmarks
+
+### BenchmarkWrapper
+
+The `BenchmarkWrapper` is a Gymnasium wrapper designed for benchmarking imitation learning policies. It filters the environment observations to match the state representation used in imitation learning datasets:
+
+- **pixels**: RGB image from the corner2 camera view (shape: `height x width x 3`)
+- **agent_pos**: End-effector position (shape: `3`)
+- **agent_gripper**: Gripper state (shape: `1`)
+- **language_instruction**: Task description string
+
+The wrapper also:
+- Randomizes goal positions on each reset (Meta-World normally freezes goals after `set_task()`)
+- Applies the corner2 camera position (similar to [RT-1 paper](https://arxiv.org/pdf/2206.14244))
+- Terminates episodes on success for fair benchmarking (consistent with [LeRobot](https://github.com/huggingface/lerobot))
+
+To use the BenchmarkWrapper with vectorized environments:
+
+```python
+import gymnasium as gym
+import metaworld
+
+env = gym.make_vec(
+    'Meta-World/BenchmarkEasy',  # or BenchmarkMedium, BenchmarkHard, BenchmarkVeryHard, MT50
+    use_benchmark_wrapper=True,
+    vector_strategy='sync',
+    seed=0,
+    width=480,
+    height=480
+)
+
+obs, info = env.reset()
+# obs['pixels'].shape == (num_envs, 480, 480, 3)
+# obs['agent_pos'].shape == (num_envs, 3)
+# obs['agent_gripper'].shape == (num_envs, 1)
+# obs['language_instruction'] == list of task description strings
+```
+
+### Policy Server
+
+The `metaworld_policy_server.py` provides a ZMQ-based server for evaluating imitation learning policies against Meta-World benchmarks. The server:
+
+- Runs multiple environments in parallel (one per task in the benchmark)
+- Accepts actions from a remote client and returns observations
+- Automatically handles episode resets and tracks success rates
+- Records videos of each episode (success/failure)
+- Generates a `results.csv` report with per-task and overall success rates
+
+#### Running the Server
+
+```sh
+python metaworld_policy_server.py \
+    --benchmark easy \
+    --output-folder ./evaluation_results \
+    --port 5555 \
+    --resolution 480 \
+    --seed 0 \
+    --num-trials 100
+```
+
+**Arguments:**
+- `--benchmark`: Benchmark to evaluate (`easy`, `medium`, `hard`, `very_hard`, `mt50`)
+- `--output-folder`: Directory for videos and results
+- `--port`: ZMQ socket port (default: 5555)
+- `--resolution`: Image resolution (default: 480)
+- `--seed`: Random seed for reproducibility
+- `--num-trials`: Number of episodes per task (default: 100)
+- `--compression`: Image compression (`raw`, `jpeg`, `png`)
+
+#### Client Communication
+
+The server uses a request-response protocol over ZMQ. Clients send JSON requests and receive JSON responses.
+
+**Get Observation:**
+```python
+request = {
+    "route_name": "get_observation",
+    "request_image": True,
+    "request_agent_pos": True,
+    "request_agent_gripper": True,
+    "request_language_instruction": True
+}
+```
+
+**Send Action:**
+```python
+request = {
+    "route_name": "send_action",
+    "robot_actions": [[dx, dy, dz, gripper], ...]  # One action per active environment
+}
+```
+
+The server returns observations only for active environments (those that haven't completed all trials). The `active_env_indices` field in responses maps action indices to environment indices.
 
 ## Development Roadmap
 
