@@ -240,6 +240,14 @@ The `metaworld_policy_server.py` provides a ZMQ-based server for evaluating imit
 
 #### Running the Server
 
+For headless rendering (e.g., on clusters without a display), set the MuJoCo rendering backend before running:
+
+```sh
+export MUJOCO_GL=egl
+```
+
+Then start the server:
+
 ```sh
 python metaworld_policy_server.py \
     --benchmark easy \
