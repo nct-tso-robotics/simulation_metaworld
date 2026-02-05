@@ -146,7 +146,6 @@ class VectorizedEpisodeState:
                 writer.write(frame)
 
             writer.release()
-            logging.info(f"Wrote video → {path}  ({len(frames)} frames)")
         except Exception as e:
             logging.error(f"Video write failed {filename}: {e}")
 
@@ -289,6 +288,11 @@ class MetaWorldServer(SocketServer):
             agent_pos = obs.get("agent_pos", None)
             if agent_pos is not None:
                 response[MetaWorldResponseKeys.AGENT_POS.value] = agent_pos[active_indices].tolist()
+        
+        if request_data.get(MetaWorldRequestKeys.REQUEST_AGENT_GRIPPER.value, True):
+            agent_gripper = obs.get("agent_gripper", None)
+            if agent_gripper is not None:
+                response[MetaWorldResponseKeys.AGENT_GRIPPER.value] = agent_gripper[active_indices].tolist()
 
         if request_data.get(MetaWorldRequestKeys.REQUEST_LANGUAGE_INSTRUCTION.value, True):
             language_instructions = obs.get("language_instruction", None)
@@ -418,7 +422,7 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=5555)
     parser.add_argument("--resolution", type=int, default=480)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--num-trials", type=int, default=100)
+    parser.add_argument("--num-trials", type=int, default=10)
     parser.add_argument("--compression", type=str, default="raw",
                         choices=["raw", "jpeg", "png"])
 

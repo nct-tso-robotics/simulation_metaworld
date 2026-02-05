@@ -347,7 +347,8 @@ class BenchmarkWrapper(gym.Wrapper):
         # Note: language_instruction is a string, represented as Text space
         self._observation_space = gym.spaces.Dict({
             "pixels": gym.spaces.Box(low=0, high=255, shape=(height, width, 3), dtype=np.uint8),
-            "agent_pos": gym.spaces.Box(low=-np.inf, high=np.inf, shape=(4,), dtype=np.float32),
+            "agent_pos": gym.spaces.Box(low=-np.inf, high=np.inf, shape=(3,), dtype=np.float32),
+            "agent_gripper": gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1,), dtype=np.float32),
             "language_instruction": gym.spaces.Text(max_length=200),
         })
 
@@ -392,7 +393,8 @@ class BenchmarkWrapper(gym.Wrapper):
             image = np.flip(image, (0, 1))
 
         # Extract agent position (first 4 dims)
-        agent_pos = raw_obs[:4].astype(np.float32)
+        agent_pos = raw_obs[:3].astype(np.float32)
+        agent_gripper = raw_obs[3:4].astype(np.float32)
 
         # Get task name from the unwrapped environment's class name
         cls_name = self.unwrapped.task_name  # e.g., "SawyerReachEnvV3"
@@ -402,6 +404,7 @@ class BenchmarkWrapper(gym.Wrapper):
         obs = {
             "pixels": image.copy() if image is not None else None,
             "agent_pos": agent_pos,
+            "agent_gripper": agent_gripper,
             "language_instruction": language_instruction,
         }
 
