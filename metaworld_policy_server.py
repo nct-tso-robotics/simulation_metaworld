@@ -79,6 +79,8 @@ class VectorizedEpisodeState:
         self.output_folder = output_folder
         self.output_folder.mkdir(parents=True, exist_ok=True)
 
+        self.environments_to_reset = []
+
     def deactivate_env(self, env_idx: int):
         """Mark an environment as inactive."""
         self.active[env_idx] = False
@@ -268,7 +270,10 @@ class MetaWorldServer(SocketServer):
             MetaWorldResponseKeys.IMAGE_HEIGHT.value: int(self.resolution),
             MetaWorldResponseKeys.IMAGE_WIDTH.value: int(self.resolution),
             MetaWorldResponseKeys.ACTIVE_ENV_INDICES.value: active_indices.tolist(),
+            MetaWorldResponseKeys.RESET_ENV_IDX.value: self.episode_state.environments_to_reset[:]
         }
+
+        self.episode_state.environments_to_reset = []
 
         if request_data.get(MetaWorldRequestKeys.REQUEST_IMAGE.value, True):
             pixels = obs.get("pixels", None)
@@ -372,7 +377,7 @@ class MetaWorldServer(SocketServer):
                     self.episode_state.start_new_episode(env_idx, new_lang)
 
         response = self._build_observation_response(self.current_obs, request_data)
-        response[MetaWorldResponseKeys.RESET_ENV_IDX.value] = environments_reset
+        self.episode_state.environments_to_reset = environments_reset
 
         if self.episode_state.all_inactive():
             response[MetaWorldResponseKeys.STATUS.value] = MetaWorldStatus.FINISHED.value

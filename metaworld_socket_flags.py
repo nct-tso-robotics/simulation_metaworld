@@ -5,11 +5,11 @@ from enum import Enum
 class MetaWorldRequestKeys(str, Enum):
     """JSON keys that may appear in a client request to the MetaWorld server."""
     ROUTE_NAME = "route_name"
-    ROBOT_ACTIONS = "robot_actions"  # Shape: (N, 4) - position delta (3) + gripper (1)
     REQUEST_IMAGE = "request_image"
     REQUEST_AGENT_POS = "request_agent_pos"
     REQUEST_AGENT_GRIPPER = "request_agent_gripper"
     REQUEST_LANGUAGE_INSTRUCTION = "request_language_instruction"
+    ROBOT_ACTIONS = "robot_actions"
 
 
 class MetaWorldResponseKeys(str, Enum):
