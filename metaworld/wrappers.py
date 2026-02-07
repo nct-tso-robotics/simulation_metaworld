@@ -437,7 +437,7 @@ class BenchmarkWrapper(gym.Wrapper):
         # For fair benchmarking, we set terminated to true when there is a success.
         # This is the same behaviour that lerobot does in their code.
         # https://github.com/huggingface/lerobot/blob/main/src/lerobot/envs/metaworld.py
-        terminated = info['success']
+        terminated = terminated or info['success']
 
         # Format the raw observation into the expected structure
         obs = self._format_raw_obs(obs)

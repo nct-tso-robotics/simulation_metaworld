@@ -86,7 +86,7 @@ class VectorizedEpisodeState:
         self.active[env_idx] = False
 
     def env_hit_max_reset(self, env_idx: int):
-        return self.reset_counts[env_idx] < self.max_resets_per_env
+        return self.reset_counts[env_idx] >= self.max_resets_per_env
 
     def get_active_indices(self) -> np.ndarray:
         """Get indices of active environments."""
@@ -354,7 +354,7 @@ class MetaWorldServer(SocketServer):
                 
                 success = False
 
-                if "final_info" in infos and env_idx < len(infos["final_info"]):
+                if "final_info" in infos:
                     success = infos['final_info']['success'][env_idx]
                     if success:
                         self.episode_state.successes[env_idx] += 1
@@ -365,7 +365,7 @@ class MetaWorldServer(SocketServer):
 
                 self.episode_state.reset_counts[env_idx] += 1
 
-                if not self.episode_state.env_hit_max_reset(env_idx):
+                if self.episode_state.env_hit_max_reset(env_idx):
                     self.episode_state.deactivate_env(env_idx)
                     logging.info(
                         f"Environment {env_idx} ({self.episode_state.env_names[env_idx]}) "
