@@ -251,12 +251,6 @@ class MetaWorldServer(SocketServer):
         obs, rewards, terminateds, truncateds, infos = self.vec_env.step(actions)
         self.current_obs = obs
 
-        pixels = obs.get("pixels")
-        if pixels is not None:
-            active = self.episode_state.get_active_indices()
-            for i in active:
-                self.episode_state.record_frame(i, pixels[i])
-
         return obs, rewards, terminateds, truncateds, infos
 
     def _build_observation_response(
@@ -376,8 +370,18 @@ class MetaWorldServer(SocketServer):
                     new_lang = obs.get("language_instruction", [None] * self.num_envs)[env_idx]
                     self.episode_state.start_new_episode(env_idx, new_lang)
 
-        response = self._build_observation_response(self.current_obs, request_data)
+        # Record frames for all still-active environments.
+        # Done after processing resets so that:
+        # - non-done envs get their normal frame recorded
+        # - just-reset envs get the post-reset frame into the NEW episode buffer
+        # - deactivated envs are skipped (no longer active)
+        pixels = obs.get("pixels")
+        if pixels is not None:
+            for i in self.episode_state.get_active_indices():
+                self.episode_state.record_frame(i, pixels[i])
+
         self.episode_state.environments_to_reset = environments_reset
+        response = self._build_observation_response(self.current_obs, request_data)
 
         if self.episode_state.all_inactive():
             response[MetaWorldResponseKeys.STATUS.value] = MetaWorldStatus.FINISHED.value
