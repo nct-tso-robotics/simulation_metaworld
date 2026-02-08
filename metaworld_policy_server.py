@@ -25,6 +25,7 @@ from metaworld import (
 
 from imitation_learning_toolkit.sockets.compression import CompressionType, compress_array
 from imitation_learning_toolkit.sockets.server import SocketServer
+from metaworld.env_dict import TASK_DESCRIPTIONS
 
 from metaworld_socket_flags import (
     MetaWorldRequestKeys,
@@ -54,104 +55,170 @@ BENCHMARK_ENV_IDS = {
     "mt50": "MT50"
 }
 
+class EpisodeRecorder:
 
-class VectorizedEpisodeState:
-    """Tracks the current episode state for all environments."""
-
-    def __init__(
-        self,
-        num_envs: int,
-        max_resets_per_env: int = 100,
-        env_names: list[str] | None = None,
-        output_folder: Path = None,
-    ):
-        self.num_envs = num_envs
-        self.max_resets_per_env = max_resets_per_env
-        self.env_names = env_names if env_names is not None else []
-
-        self.successes = np.zeros(num_envs, dtype=np.int32)        
-        self.reset_counts = np.zeros(num_envs, dtype=np.int32)
-        self.active = np.ones(num_envs, dtype=bool)
-
-        self.frame_buffers = [[] for _ in range(num_envs)]
-        self.current_language = [None] * num_envs
-
+    def __init__(self, output_folder, language_instruction):
+        self.language_instruction = language_instruction
         self.output_folder = output_folder
-        self.output_folder.mkdir(parents=True, exist_ok=True)
+        self.frames = []
+        self.states = []
+    
+    def add_observation(self, frame, state):
+        self.frames.append(frame)
+        self.states.append(state)
+    
+    def reset(self):
+        self.frames = []
+        self.states = []
 
-        self.environments_to_reset = []
-
-    def deactivate_env(self, env_idx: int):
-        """Mark an environment as inactive."""
-        self.active[env_idx] = False
-
-    def env_hit_max_reset(self, env_idx: int):
-        return self.reset_counts[env_idx] >= self.max_resets_per_env
-
-    def get_active_indices(self) -> np.ndarray:
-        """Get indices of active environments."""
-        return np.where(self.active)[0]
-
-    def all_inactive(self) -> bool:
-        """Check if all environments are inactive."""
-        return not np.any(self.active)
-
-    def start_new_episode(self, env_idx: int, language: str | None = None):
-        self.frame_buffers[env_idx] = []
-        self.current_language[env_idx] = language
-
-    def record_frame(self, env_idx: int, frame: np.ndarray):
-        if self.active[env_idx]:
-            self.frame_buffers[env_idx].append(frame)
-
-    def save_report(self):
-        total_success = 0
-        lines = ["task,success_rate"]
-
-        for i in range(self.num_envs):
-            s = self.successes[i]
-            rate = s / self.max_resets_per_env
-            lines.append(f"{self.env_names[i]},{rate:.4f}")
-            total_success += s
-
-        overall = total_success / ( self.max_resets_per_env * self.num_envs )
-        lines.append(f"total,{overall:.4f}")
-
-        path = self.output_folder / "results.csv"
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        logging.info(f"Results saved → {path}")
-
-    def save_video(self, env_idx: int, success: bool):
-        frames = self.frame_buffers[env_idx]
-        if len(frames) < 5:  # minimal length filter
-            self.frame_buffers[env_idx] = []
+    def save(self, was_success):
+        if not self.frames:
             return
 
-        lang = (self.current_language[env_idx] or "no-lang") \
-            .replace(" ", "_").replace(":", "").replace(",", "").strip()
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        status = "success" if success else "fail"
-        filename = f"{ts}_{status}_{lang}.mp4"
-        path = self.output_folder / filename
+        output_dir = Path(self.output_folder)
+        output_dir.mkdir(parents=True, exist_ok=True)
 
-        try:
-            h, w = frames[0].shape[:2]
-            fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-            writer = cv2.VideoWriter(str(path), fourcc, 30.0, (w, h))
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        result = "success" if was_success else "fail"
+        safe_instruction = self.language_instruction.replace(" ", "_").replace("/", "-")
+        filename = f"{timestamp}_{result}_{safe_instruction}.mp4"
 
-            for frame in frames:
-                if frame.max() <= 1.0:
-                    frame = (frame * 255).astype(np.uint8)
-                if frame.shape[2] == 3:
-                    frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
-                writer.write(frame)
+        filepath = output_dir / filename
+        h, w = self.frames[0].shape[:2]
+        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+        writer = cv2.VideoWriter(str(filepath), fourcc, 30, (w, h))
 
-            writer.release()
-        except Exception as e:
-            logging.error(f"Video write failed {filename}: {e}")
+        for frame in self.frames:
+            if frame.dtype != np.uint8:
+                frame = (frame * 255).astype(np.uint8)
+            bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+            writer.write(bgr)
 
-        self.frame_buffers[env_idx] = []
+        writer.release()
 
+        states_filename = f"{timestamp}_{result}_{safe_instruction}.npy"
+        np.save(output_dir / states_filename, np.array(self.states))
+
+
+class Environment:
+
+    # the benchmark_id is used for referencing the benchmark belonging to a model
+    def __init__(self, benchmark_id, benchmark_name, seed, resolution, num_trials, output_folder, vector_strategy='sync'):
+        
+        logging.info(f"Creating vectorized environment for {benchmark_name}...")
+
+        self.seed = seed
+        self.benchmark_id = benchmark_id
+        self.benchmark_name = benchmark_name
+        self.num_trials = num_trials
+        self.output_folder = output_folder
+
+        self.vec_env = gym.make_vec(
+            f'Meta-World/{BENCHMARK_ENV_IDS[self.benchmark_name]}',
+            use_benchmark_wrapper=True,
+            vector_strategy=vector_strategy,
+            seed=seed,
+            width=resolution,
+            height=resolution
+        )
+
+        env_class = BENCHMARK_CLASSES[benchmark_name]
+        benchmark = env_class(seed=self.seed)
+        self.env_names = list(benchmark.train_classes.keys())
+        self.num_envs = len(self.env_names)
+
+        self.latest_observation = None
+        self.active_environments = [True]*self.num_envs
+        self.steps_counts = [0]*self.num_envs
+        self.number_of_resets = [0]*self.num_envs
+        self.environments_successes = [0]*self.num_envs
+        self.recorders = [EpisodeRecorder(output_folder, TASK_DESCRIPTIONS[env_name]) for env_name in self.env_names]
+
+        self._initial_envs_reset()
+
+    def _initial_envs_reset(self) -> dict:
+        if self.vec_env is None:
+            raise RuntimeError("Vectorized environment not initialized.")
+
+        obs, _ = self.vec_env.reset(seed=self.seed)
+
+        for i in range(self.num_envs):
+            self.recorders[i].add_observation(obs['agent_view'][i], obs['raw_obs'][i])
+
+        self.latest_observation = self._unbatch_obs(obs)
+        return self.latest_observation
+
+    def _unbatch_obs(self, obs: dict) -> dict[int, dict]:
+        active_indices = self._get_active_envs_indexes()
+        result = {}
+        for i in active_indices:
+            result[i] = {
+                "agent_view": obs["agent_view"][i] if "agent_view" in obs else None,
+                "agent_pos": obs["agent_pos"][i] if "agent_pos" in obs else None,
+                "agent_gripper": obs["agent_gripper"][i] if "agent_gripper" in obs else None,
+                "language_instruction": TASK_DESCRIPTIONS[self.env_names[i]]
+            }
+        return result
+    
+    def _get_active_envs_indexes(self):
+        return [i for i, is_active in enumerate(self.active_environments) if is_active]
+    
+    def _has_env_hit_max_trials(self, env_idx):
+        return self.number_of_resets[env_idx] >= self.num_trials
+
+    def get_latest_observation(self):
+
+        latest_observation = self.latest_observation.copy()
+        for key in list(latest_observation.keys()):
+            latest_observation[key]['step_number'] = self.steps_counts[key]
+        
+        return latest_observation
+
+    def step(self, actions: dict[int, np.array]):
+        all_envs_actions = []
+        for i in range(self.num_envs):
+            action = actions[i] if i in actions else np.zeros(4)
+            all_envs_actions.append(action)
+        all_envs_actions = np.array(all_envs_actions)
+
+        obs, rewards, terminateds, truncateds, infos = self.vec_env.step(all_envs_actions)
+
+        active_indexes = self._get_active_envs_indexes()
+
+        for env_idx in active_indexes:
+            done = terminateds[env_idx] or truncateds[env_idx]
+            
+            if done: # the environment got auto-reset
+                self.steps_counts[env_idx] = 0
+                self.number_of_resets[env_idx] += 1
+
+                success = False
+                if "final_info" in infos:
+                    success = infos['final_info']['success'][env_idx]
+                    self.environments_successes[env_idx] += int(success)
+
+                self.recorders[env_idx].save(success)
+
+                if self._has_env_hit_max_trials(env_idx):
+                    self.active_environments[env_idx] = False
+                    self.recorders[env_idx] = None # free resources
+                else:
+                    self.recorders[env_idx].reset()
+                    self.recorders[env_idx].add_observation(obs['agent_view'][env_idx], obs['raw_obs'][env_idx])
+            else:
+                self.steps_counts[env_idx] += 1    
+                self.recorders[env_idx].add_observation(obs['agent_view'][env_idx], obs['raw_obs'][env_idx])
+        
+        self.latest_observation = self._unbatch_obs(obs)
+
+        return self.get_latest_observation()
+    
+    def close(self):
+        if self.vec_env is not None:
+            self.vec_env.close()
+            
+
+        
 
 class MetaWorldServer(SocketServer):
     """ZMQ-based server for running MetaWorld simulation environments."""
@@ -169,26 +236,17 @@ class MetaWorldServer(SocketServer):
         max_resets_per_env: int = 10,
     ):
         super().__init__(ip_address=ip_address, port=port, max_workers=max_workers)
-        self.benchmark_name = benchmark_name.lower()
-        self.output_folder = Path(output_folder)                   
-        self.compression_type = compression_type
-        self.seed = seed
-        self.max_resets_per_env = max_resets_per_env
         self.resolution = resolution
+        self.compression_type = compression_type
+        self.environment = Environment(
+            "example",
+            benchmark_name,
+            seed,
+            resolution,
+            max_resets_per_env,
+            output_folder
+        )
 
-        if self.benchmark_name not in BENCHMARK_CLASSES:
-            raise ValueError(
-                f"Invalid benchmark name '{benchmark_name}'. "
-                f"Available: {list(BENCHMARK_CLASSES.keys())}"
-            )
-
-        self.env_class = BENCHMARK_CLASSES[self.benchmark_name]
-
-        self.vec_env: gym.vector.VectorEnv | None = None
-        self.current_obs: dict | None = None
-        self.episode_state: VectorizedEpisodeState | None = None
-
-        self._init_benchmark()
         self._register_routes()
 
         logging.info(f"MetaWorldServer initialized on tcp://{ip_address}:{port}")
@@ -196,197 +254,61 @@ class MetaWorldServer(SocketServer):
             f"Benchmark: {benchmark_name}, "
             f"Resolution: {resolution}, Max resets per env: {max_resets_per_env}"
         )
-        logging.info(f"Output → {self.output_folder}")
 
     def _register_routes(self) -> None:
         self.add_route(MetaWorldRoutes.GET_OBSERVATION.value, self.handle_request, blocking=True)
         self.add_route(MetaWorldRoutes.SEND_ACTION.value, self.handle_request, blocking=True)
 
-    def _init_benchmark(self) -> None:
-
-        logging.info(f"Creating vectorized environment for {self.benchmark_name}...")
-
-        self.vec_env = gym.make_vec(
-            f'Meta-World/{BENCHMARK_ENV_IDS[self.benchmark_name]}',
-            use_benchmark_wrapper=True,
-            vector_strategy='sync',
-            seed=self.seed,
-            width=self.resolution,
-            height=self.resolution
-        )
-
-        benchmark = self.env_class(seed=self.seed)
-        env_names = list(benchmark.train_classes.keys())
-        self.num_envs = len(env_names)
-
-        self.episode_state = VectorizedEpisodeState(
-            num_envs=self.num_envs,
-            max_resets_per_env=self.max_resets_per_env,
-            env_names=env_names,
-            output_folder=self.output_folder
-        )
-
-        logging.info(f"Loaded benchmark with {self.num_envs} environments: {env_names}")
-
-        self._reset_all_envs()
-
-    def _reset_all_envs(self) -> dict:
-        if self.vec_env is None:
-            raise RuntimeError("Vectorized environment not initialized.")
-
-        obs, _ = self.vec_env.reset(seed=self.seed)
-        self.current_obs = obs
-
-        langs = obs.get("language_instruction", [None] * self.num_envs)
-        for i in range(self.num_envs):
-            self.episode_state.start_new_episode(i, langs[i])
-
-        logging.info("Reset all environments")
-        return obs
-
-    def _step_env(self, actions: np.ndarray) -> tuple[dict, np.ndarray, np.ndarray, np.ndarray, dict]:
-        if self.vec_env is None:
-            raise RuntimeError("Environment not initialized. Call reset first.")
-
-        obs, rewards, terminateds, truncateds, infos = self.vec_env.step(actions)
-        self.current_obs = obs
-
-        return obs, rewards, terminateds, truncateds, infos
-
-    def _build_observation_response(
-        self, obs: dict, request_data: dict
-    ) -> dict[str, Any]:
-        active_indices = self.episode_state.get_active_indices()
-
-        response: dict[str, Any] = {
-            MetaWorldResponseKeys.STATUS.value: MetaWorldStatus.FINISHED.value if self.episode_state.all_inactive() else MetaWorldStatus.WAITING_ACTION.value,
-            MetaWorldResponseKeys.COMPRESSION_TYPE.value: self.compression_type,
-            MetaWorldResponseKeys.IMAGE_HEIGHT.value: int(self.resolution),
-            MetaWorldResponseKeys.IMAGE_WIDTH.value: int(self.resolution),
-            MetaWorldResponseKeys.ACTIVE_ENV_INDICES.value: active_indices.tolist(),
-            MetaWorldResponseKeys.RESET_ENV_IDX.value: self.episode_state.environments_to_reset[:]
-        }
-
-        self.episode_state.environments_to_reset = []
-
-        if request_data.get(MetaWorldRequestKeys.REQUEST_IMAGE.value, True):
-            pixels = obs.get("pixels", None)
-            if pixels is not None:
-                compressed_images = []
-                for i in active_indices:
-                    img = pixels[i]
-                    if img.dtype != np.uint8:
-                        img = (img * 255).astype(np.uint8)
-                    compressed_images.append(
-                        compress_array(img, method=self.compression_type, as_base64=True)
-                    )
-                response[MetaWorldResponseKeys.IMAGE.value] = compressed_images
-
-        if request_data.get(MetaWorldRequestKeys.REQUEST_AGENT_POS.value, True):
-            agent_pos = obs.get("agent_pos", None)
-            if agent_pos is not None:
-                response[MetaWorldResponseKeys.AGENT_POS.value] = agent_pos[active_indices].tolist()
-        
-        if request_data.get(MetaWorldRequestKeys.REQUEST_AGENT_GRIPPER.value, True):
-            agent_gripper = obs.get("agent_gripper", None)
-            if agent_gripper is not None:
-                response[MetaWorldResponseKeys.AGENT_GRIPPER.value] = agent_gripper[active_indices].tolist()
-
-        if request_data.get(MetaWorldRequestKeys.REQUEST_LANGUAGE_INSTRUCTION.value, True):
-            language_instructions = obs.get("language_instruction", None)
-            if language_instructions is not None:
-                response[MetaWorldResponseKeys.LANGUAGE_INSTRUCTION.value] = [
-                    language_instructions[i] for i in active_indices
-                ]
-
-        return response
 
     def _handle_get_observation(self, request_data: dict) -> tuple[bool, dict]:
-        if self.current_obs is None:
-            return False, {
-                MetaWorldResponseKeys.ERROR_MSG.value: "No observation available. Environments have not been reset."
-            }
-        response = self._build_observation_response(self.current_obs, request_data)
+        latest_observation = self.environment.get_latest_observation()
+
+        response: dict[str, Any] = {
+            MetaWorldResponseKeys.STATUS.value: MetaWorldStatus.FINISHED.value if len(latest_observation) == 0 else MetaWorldStatus.WAITING_ACTION.value,
+            MetaWorldResponseKeys.IMAGE_HEIGHT.value: int(self.resolution),
+            MetaWorldResponseKeys.IMAGE_WIDTH.value: int(self.resolution),
+            MetaWorldResponseKeys.ENV_STEP_NUMBER.value: { key: latest_observation[key]['step_number'] for key in latest_observation}
+        }
+
+        requests_img = request_data.get(MetaWorldRequestKeys.REQUEST_IMAGE.value, True)
+            
+        compressed_imgs = {}
+        agents_pos = {}
+        agents_gripper = {}
+        language_instructions = {}
+        for key in latest_observation:
+            img = latest_observation[key]['agent_view']
+
+            if requests_img:
+                compressed_img = compress_array(img, method=self.compression_type, as_base64=True)
+                compressed_imgs[key] = compressed_img
+            
+            agents_pos[key] = latest_observation[key]['agent_pos'].tolist()
+            agents_gripper[key] = latest_observation[key]['agent_gripper'].tolist()
+            language_instructions[key] = latest_observation[key]['language_instruction']
+
+        if requests_img:
+            response[MetaWorldResponseKeys.IMAGE.value] = compressed_imgs
+
+        if request_data.get(MetaWorldRequestKeys.REQUEST_AGENT_POS.value, True):
+            response[MetaWorldResponseKeys.AGENT_POS.value] = agents_pos
+        
+        if request_data.get(MetaWorldRequestKeys.REQUEST_AGENT_GRIPPER.value, True):
+            response[MetaWorldResponseKeys.AGENT_GRIPPER.value] = agents_gripper
+                
+
+        if request_data.get(MetaWorldRequestKeys.REQUEST_LANGUAGE_INSTRUCTION.value, True):
+            response[MetaWorldResponseKeys.LANGUAGE_INSTRUCTION.value] = language_instructions
+
         return True, response
 
     def _handle_send_action(self, request_data: dict) -> tuple[bool, dict]:
         actions = request_data.get(MetaWorldRequestKeys.ROBOT_ACTIONS.value, None)
-        if actions is None:
-            return False, {
-                MetaWorldResponseKeys.ERROR_MSG.value: "Missing 'robot_actions' in request"
-            }
+        latest_observation = self.environment.step(actions)
 
-        actions = np.array(actions)
-        active_indices = self.episode_state.get_active_indices()
-        num_active = len(active_indices)
-
-        if self.episode_state.all_inactive():
-            return False, {
-                MetaWorldResponseKeys.STATUS.value: MetaWorldStatus.FINISHED.value,
-                MetaWorldResponseKeys.ERROR_MSG.value: "All environments are inactive",
-            }
-
-        if actions.shape[0] != num_active:
-            return False, {
-                MetaWorldResponseKeys.ERROR_MSG.value: (
-                    f"Expected {num_active} actions (for active envs), got {actions.shape[0]}"
-                )
-            }
-
-        full_actions = np.zeros((self.num_envs, actions.shape[1]), dtype=actions.dtype)
-        full_actions[active_indices] = actions
-
-        obs, _, terminateds, truncateds, infos = self._step_env(full_actions)
-
-        environments_reset = []
-
-        for env_idx in active_indices:
-            done = terminateds[env_idx] or truncateds[env_idx]
-
-            if done:
-                environments_reset.append(int(env_idx))
-                
-                success = False
-
-                if "final_info" in infos:
-                    success = infos['final_info']['success'][env_idx]
-                    if success:
-                        self.episode_state.successes[env_idx] += 1
-
-                self.episode_state.save_video(
-                    env_idx, success
-                )
-
-                self.episode_state.reset_counts[env_idx] += 1
-
-                if self.episode_state.env_hit_max_reset(env_idx):
-                    self.episode_state.deactivate_env(env_idx)
-                    logging.info(
-                        f"Environment {env_idx} ({self.episode_state.env_names[env_idx]}) "
-                        f"reached max resets. "
-                        f"Successes: {self.episode_state.successes[env_idx]}/{self.max_resets_per_env}"
-                    )
-                else:
-                    new_lang = obs.get("language_instruction", [None] * self.num_envs)[env_idx]
-                    self.episode_state.start_new_episode(env_idx, new_lang)
-
-        # Record frames for all still-active environments.
-        # Done after processing resets so that:
-        # - non-done envs get their normal frame recorded
-        # - just-reset envs get the post-reset frame into the NEW episode buffer
-        # - deactivated envs are skipped (no longer active)
-        pixels = obs.get("pixels")
-        if pixels is not None:
-            for i in self.episode_state.get_active_indices():
-                self.episode_state.record_frame(i, pixels[i])
-
-        self.episode_state.environments_to_reset = environments_reset
-        response = self._build_observation_response(self.current_obs, request_data)
-
-        if self.episode_state.all_inactive():
-            response[MetaWorldResponseKeys.STATUS.value] = MetaWorldStatus.FINISHED.value
-            logging.info("All environments have completed max resets.")
-            self.episode_state.save_report()
+        response: dict[str, Any] = {
+            MetaWorldResponseKeys.STATUS.value: MetaWorldStatus.FINISHED.value if len(latest_observation) == 0 else MetaWorldStatus.WAITING_ACTION.value,
+        }
 
         return True, response
 
@@ -409,13 +331,11 @@ class MetaWorldServer(SocketServer):
         if not success:
             response[MetaWorldResponseKeys.STATUS.value] = MetaWorldStatus.ERROR.value
         self.reply_socket.send_string(json.dumps(response))
-        return route
+        return response
 
     def shutdown(self) -> None:
         logging.info("Shutting down MetaWorldServer...")
-        if self.vec_env is not None:
-            self.vec_env.close()
-        self.executor.shutdown(wait=False)
+        self.environment.close()
         logging.info("MetaWorldServer shut down complete.")
 
 
@@ -450,8 +370,8 @@ if __name__ == "__main__":
     try:
         logging.info("Server ready. Waiting for client connections...")
         while True:
-            route = server.handle_client_request()
-            if server.episode_state.all_inactive():
+            response = server.handle_client_request()
+            if response[MetaWorldResponseKeys.STATUS.value] == MetaWorldStatus.FINISHED.value:
                 logging.info("All environments have reached max resets. Shutting down.")
                 break
     except KeyboardInterrupt:

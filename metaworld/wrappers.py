@@ -346,10 +346,10 @@ class BenchmarkWrapper(gym.Wrapper):
         # Define the new observation space as a Dict
         # Note: language_instruction is a string, represented as Text space
         self._observation_space = gym.spaces.Dict({
-            "pixels": gym.spaces.Box(low=0, high=255, shape=(height, width, 3), dtype=np.uint8),
+            "agent_view": gym.spaces.Box(low=0, high=255, shape=(height, width, 3), dtype=np.uint8),
             "agent_pos": gym.spaces.Box(low=-np.inf, high=np.inf, shape=(3,), dtype=np.float32),
             "agent_gripper": gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1,), dtype=np.float32),
-            "language_instruction": gym.spaces.Text(max_length=200),
+            "raw_obs": gym.spaces.Box(low=-np.inf, high=np.inf, shape=(39,), dtype=np.float32),
         })
 
     @property
@@ -396,16 +396,11 @@ class BenchmarkWrapper(gym.Wrapper):
         agent_pos = raw_obs[:3].astype(np.float32)
         agent_gripper = raw_obs[3:4].astype(np.float32)
 
-        # Get task name from the unwrapped environment's class name
-        cls_name = self.unwrapped.task_name  # e.g., "SawyerReachEnvV3"
-        task_name = CLS_NAME_TO_TASK_NAME.get(cls_name, "unknown")  # e.g., "reach-v3"
-        language_instruction = TASK_DESCRIPTIONS.get(task_name, f"Complete the {task_name} task.")
-
         obs = {
-            "pixels": image.copy() if image is not None else None,
+            "agent_view": image.copy() if image is not None else None,
             "agent_pos": agent_pos,
             "agent_gripper": agent_gripper,
-            "language_instruction": language_instruction,
+            "raw_obs": raw_obs[:]
         }
 
         return obs

@@ -25,6 +25,7 @@ class MetaWorldResponseKeys(str, Enum):
     AGENT_POS = "agent_pos"  # (N, 3) end-effector position
     AGENT_GRIPPER = "agent_gripper" # (N, 1) gripper state
     LANGUAGE_INSTRUCTION = "language_instruction"  # List of N strings
+    ENV_STEP_NUMBER = 'env_step_number'
     # Environment state
     ACTIVE_ENV_INDICES = "active_env_indices"  # Indices of active environments
     RESET_ENV_IDX = "reset_env_idx"  # Indices of environments that were reset
