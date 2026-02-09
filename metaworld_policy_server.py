@@ -32,13 +32,14 @@ logging.basicConfig(
 )
 
 from metaworld.env_dict import ALL_V3_ENVIRONMENTS, BENCHMARK_EASY_V3, BENCHMARK_MEDIUM_V3, BENCHMARK_HARD_V3, BENCHMARK_VERY_HARD_V3
+import csv
 
 
 class EpisodeRecorder:
 
     BUFFER_SIZE = 10
 
-    def __init__(self, output_folder, language_instruction):
+    def __init__(self, env_id, output_folder, language_instruction):
         self.language_instruction = language_instruction
         self.output_folder = output_folder
         self.safe_instruction = language_instruction.replace(" ", "_").replace("/", "-")
@@ -47,13 +48,14 @@ class EpisodeRecorder:
         self.rewards = []
         self.writer = None
         self.filepath = None
-        self.timestamp = None
+        self.env_id = env_id
+        self.num_saves = 0
 
     def _init_writer(self):
         output_dir = Path(self.output_folder)
         output_dir.mkdir(parents=True, exist_ok=True)
         self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        filename = f"{self.timestamp}_unknown_{self.safe_instruction}.mp4"
+        filename = f"{self.env_id}_unknown_{self.safe_instruction}_{self.num_saves}.mp4"
         self.filepath = output_dir / filename
         h, w = self.frames_buffer[0].shape[:2]
         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
@@ -86,7 +88,6 @@ class EpisodeRecorder:
         self.states = []
         self.rewards = []
         self.filepath = None
-        self.timestamp = None
 
     def save(self, was_success):
         if not self.frames_buffer and self.writer is None:
@@ -99,18 +100,18 @@ class EpisodeRecorder:
         output_dir = Path(self.output_folder)
         result = "success" if was_success else "fail"
 
-        new_filename = f"{self.timestamp}_{result}_{self.safe_instruction}.mp4"
+        new_filename = f"{self.env_id}_{result}_{self.safe_instruction}_{self.num_saves}.mp4"
         new_filepath = output_dir / new_filename
         self.filepath.rename(new_filepath)
 
-        states_filename = f"{self.timestamp}_{result}_{self.safe_instruction}_states.npy"
+        states_filename = f"{self.env_id}_{result}_{self.safe_instruction}_{self.num_saves}_states.npy"
         np.save(output_dir / states_filename, np.array(self.states))
 
-        rewards_filename = f"{self.timestamp}_{result}_{self.safe_instruction}_rewards.npy"
+        rewards_filename = f"{self.env_id}_{result}_{self.safe_instruction}_{self.num_saves}_rewards.npy"
         np.save(output_dir / rewards_filename, np.array(self.rewards))
 
         self.filepath = None
-        self.timestamp = None
+        self.num_saves += 1
 
 
 class Environment:
@@ -150,7 +151,7 @@ class Environment:
         self.steps_counts = [0]*self.num_envs
         self.number_of_resets = [0]*self.num_envs
         self.environments_successes = [0]*self.num_envs
-        self.recorders = [EpisodeRecorder(self.output_folder, TASK_DESCRIPTIONS[env_name]) for env_name in self.environments_list]
+        self.recorders = [EpisodeRecorder( self.benchmark_id, self.output_folder, TASK_DESCRIPTIONS[env_name]) for env_name in self.environments_list]
 
         self._reset_all_envs()
 
@@ -240,8 +241,63 @@ class Environment:
         active_indexes = self._get_active_envs_indexes()
         self.current_status = MetaWorldStatus.WAITING_ACTION.value if len(active_indexes) > 0 else MetaWorldStatus.FINISHED.value
 
+        if self.current_status == MetaWorldStatus.FINISHED.value:
+            self._write_results_csv()
+
         return self.get_latest_observation()
     
+    def _write_results_csv(self):
+
+        benchmarks = {
+            "easy": set(BENCHMARK_EASY_V3.keys()),
+            "medium": set(BENCHMARK_MEDIUM_V3.keys()),
+            "hard": set(BENCHMARK_HARD_V3.keys()),
+            "very_hard": set(BENCHMARK_VERY_HARD_V3.keys()),
+        }
+
+        output_dir = Path(self.output_folder)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        csv_path = output_dir / f"{self.benchmark_id}_results.csv"
+
+        # Build per-env data
+        env_data = []
+        for i, env_name in enumerate(self.environments_list):
+            successes = self.environments_successes[i]
+            trials = self.number_of_resets[i]
+            sr = successes / trials if trials > 0 else 0.0
+            env_data.append((env_name, successes, trials, sr))
+
+        # Classify envs into benchmarks and compute per-benchmark mean SR
+        benchmark_results = {}
+        for bm_name, bm_envs in benchmarks.items():
+            matching = [(name, succ, tri, sr) for name, succ, tri, sr in env_data if name in bm_envs]
+            if matching:
+                total_succ = sum(s for _, s, _, _ in matching)
+                total_tri = sum(t for _, _, t, _ in matching)
+                mean_sr = sum(sr for _, _, _, sr in matching) / len(matching)
+                benchmark_results[bm_name] = (total_succ, total_tri, mean_sr)
+
+        # Overall (mean of per-env success rates)
+        total_succ = sum(s for _, s, _, _ in env_data)
+        total_tri = sum(t for _, _, t, _ in env_data)
+        overall_sr = sum(sr for _, _, _, sr in env_data) / len(env_data) if env_data else 0.0
+
+        with open(csv_path, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["environment_name", "num_success/num_trials", "success_rate"])
+            for name, succ, tri, sr in env_data:
+                writer.writerow([name, f"{succ}/{tri}", f"{sr:.4f}"])
+
+            if benchmark_results:
+                writer.writerow([])
+                for bm_name, (bm_succ, bm_tri, bm_sr) in benchmark_results.items():
+                    writer.writerow([bm_name, f"{bm_succ}/{bm_tri}", f"{bm_sr:.4f}"])
+
+            writer.writerow([])
+            writer.writerow(["overall", f"{total_succ}/{total_tri}", f"{overall_sr:.4f}"])
+
+        logging.info(f"Results saved to {csv_path}")
+
     def close(self):
         if self.vec_env is not None:
             self.vec_env.close()
