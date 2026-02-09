@@ -10,6 +10,13 @@ class MetaWorldRequestKeys(str, Enum):
     REQUEST_AGENT_GRIPPER = "request_agent_gripper"
     REQUEST_LANGUAGE_INSTRUCTION = "request_language_instruction"
     ROBOT_ACTIONS = "robot_actions"
+    BENCHMARK_NAME = "benchmark_name"
+    SEED = "seed"
+    RESOLUTION = "resolution"
+    NUM_TRIALS = "num_trials"
+    OUTPUT_FOLDER = "output_folder"
+    ENVIRONMENT_ID = "environment_id"
+    ENVS_LIST = 'envs_list'
 
 
 class MetaWorldResponseKeys(str, Enum):
@@ -29,12 +36,14 @@ class MetaWorldResponseKeys(str, Enum):
     # Environment state
     ACTIVE_ENV_INDICES = "active_env_indices"  # Indices of active environments
     RESET_ENV_IDX = "reset_env_idx"  # Indices of environments that were reset
+    ENVIRONMENT_ID = "environment_id"
 
 
 class MetaWorldRoutes(str, Enum):
     """Legal route names for the MetaWorld server."""
     GET_OBSERVATION = "get_observation"
     SEND_ACTION = "send_action"
+    CREATE = "create"
 
 
 class MetaWorldStatus(str, Enum):
@@ -42,3 +51,5 @@ class MetaWorldStatus(str, Enum):
     FINISHED = "FINISHED"
     ERROR = "ERROR"
     WAITING_ACTION = "WAITING_ACTION"
+    CREATING_ENV = "CREATING_ENV"
+    PROCESSING = "PROCESSING"
