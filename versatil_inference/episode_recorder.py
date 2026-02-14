@@ -27,11 +27,9 @@ class EpisodeRecorder:
     def __init__(
         self,
         environment_id: str,
-        output_folder: str,
         language_instruction: str,
         trajectory_columns: list[str],
     ):
-        self.output_folder = output_folder
         self.safe_instruction = (
             language_instruction.replace(" ", "_").replace("/", "-")
         )
@@ -43,9 +41,12 @@ class EpisodeRecorder:
         self.environment_id = environment_id
         self.num_saves = 0
 
-    def _init_writer(self) -> None:
-        """Initialize the video writer from the first buffered frame."""
-        output_directory = Path(self.output_folder)
+    def _init_writer(self, output_directory: Path) -> None:
+        """Initialize the video writer from the first buffered frame.
+
+        Args:
+            output_directory: Directory to write the video file to.
+        """
         output_directory.mkdir(parents=True, exist_ok=True)
         filename = (
             f"{self.environment_id}_unknown_"
@@ -58,12 +59,16 @@ class EpisodeRecorder:
             str(self.filepath), fourcc, 30, (width, height)
         )
 
-    def _flush_buffer(self) -> None:
-        """Write buffered frames to the video file."""
+    def _flush_buffer(self, output_directory: Path) -> None:
+        """Write buffered frames to the video file.
+
+        Args:
+            output_directory: Directory to write the video file to.
+        """
         if not self.frames_buffer:
             return
         if self.writer is None:
-            self._init_writer()
+            self._init_writer(output_directory)
         for frame in self.frames_buffer:
             if frame.dtype != np.uint8:
                 frame = (frame * 255).astype(np.uint8)
@@ -76,13 +81,21 @@ class EpisodeRecorder:
         frame: np.ndarray,
         trajectory_row: dict[str, float],
         reward: float,
+        output_directory: Path,
     ) -> None:
-        """Buffer a frame and trajectory row. Flushes video when buffer is full."""
+        """Buffer a frame and trajectory row. Flushes video when buffer is full.
+
+        Args:
+            frame: Image frame to record.
+            trajectory_row: Dict of trajectory column values.
+            reward: Reward for this step.
+            output_directory: Directory to write the video file to on flush.
+        """
         self.frames_buffer.append(frame)
         trajectory_row["reward"] = reward
         self.trajectory_rows.append(trajectory_row)
         if len(self.frames_buffer) >= self.BUFFER_SIZE:
-            self._flush_buffer()
+            self._flush_buffer(output_directory)
 
     def reset(self) -> None:
         """Release the writer and clear all buffers for a new episode."""
@@ -93,14 +106,19 @@ class EpisodeRecorder:
         self.trajectory_rows = []
         self.filepath = None
 
-    def save(self, was_success: bool) -> None:
-        """Flush remaining frames, rename video with result, write trajectory CSV."""
+    def save(self, was_success: bool, output_directory: Path) -> None:
+        """Flush remaining frames, rename video with result, write trajectory CSV.
+
+        Args:
+            was_success: Whether the episode was successful.
+            output_directory: Directory to save final video and trajectory CSV.
+        """
         if not self.frames_buffer and self.writer is None:
             return
-        self._flush_buffer()
+        self._flush_buffer(output_directory)
         self.writer.release()
         self.writer = None
-        output_directory = Path(self.output_folder)
+        output_directory.mkdir(parents=True, exist_ok=True)
         result = "success" if was_success else "fail"
         file_prefix = (
             f"{self.environment_id}_{result}_"

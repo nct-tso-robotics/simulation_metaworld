@@ -1,6 +1,7 @@
 """Vectorized MetaWorld environment manager for benchmark evaluation."""
 
 import csv
+import datetime
 import logging
 from pathlib import Path
 
@@ -76,9 +77,43 @@ class Environment:
         ]
         self._batch_global_indices: list[int] = []
         self.latest_observation: dict[int, dict] | None = None
+        self._rollout_date = datetime.datetime.now().strftime(
+            "%Y-%m-%d_%H-%M-%S"
+        )
         logging.info(
             f"Creating environment for {self.number_of_environments} tasks "
             f"(max {self.max_parallel_envs} parallel)"
+        )
+
+    @property
+    def rollout_directory(self) -> Path:
+        """Build the structured rollout output path.
+
+        If output_folder is set:
+            {output_folder}/{safe_client_name}/{benchmark_id}/{date}/
+        Default:
+            {client_checkpoint_dir}/rollouts/{checkpoint_name}/{benchmark_id}/{date}/
+
+        Returns:
+            Rollout output directory path.
+        """
+        client_path = Path(self.client_name)
+        if self.output_folder:
+            safe_client_name = self.client_name.strip("/").replace(
+                "/", "_"
+            )
+            return (
+                Path(self.output_folder)
+                / safe_client_name
+                / self.benchmark_id
+                / self._rollout_date
+            )
+        return (
+            client_path.parent
+            / "rollouts"
+            / client_path.name
+            / self.benchmark_id
+            / self._rollout_date
         )
 
     def initialize(self) -> None:
@@ -120,13 +155,13 @@ class Environment:
             self.steps_counts[global_index] = 0
             self.recorders[global_index] = EpisodeRecorder(
                 environment_id=self.benchmark_id,
-                output_folder=self.output_folder,
                 language_instruction=TASK_DESCRIPTIONS[
                     self.environments_list[global_index]
                 ],
                 trajectory_columns=self.trajectory_columns,
             )
         observation, _ = self.vectorized_environment.reset(seed=self.seed)
+        rollout_directory = self.rollout_directory
         for local_index in range(batch_size):
             global_index = self._batch_global_indices[local_index]
             self.recorders[global_index].add_observation(
@@ -137,6 +172,7 @@ class Environment:
                     observation=observation, local_index=local_index
                 ),
                 reward=0.0,
+                output_directory=rollout_directory,
             )
         self.latest_observation = self._unbatch_observation(observation)
         self.recently_reset_indices = list(range(batch_size))
@@ -225,8 +261,7 @@ class Environment:
             MetaWorldTrajectoryColumn.EE_POS_Z.value: float(
                 end_effector_position[2]
             ),
-            MetaWorldTrajectoryColumn.GRIPPER_0.value: float(gripper[0]),
-            MetaWorldTrajectoryColumn.GRIPPER_1.value: float(gripper[1]),
+            MetaWorldTrajectoryColumn.GRIPPER.value: float(gripper[0]),
         }
 
     def _get_active_local_indices(self) -> list[int]:
@@ -283,6 +318,7 @@ class Environment:
         )
         self.recently_reset_indices = []
         active_local_indices = self._get_active_local_indices()
+        rollout_directory = self.rollout_directory
         for local_index in active_local_indices:
             global_index = self._batch_global_indices[local_index]
             done = (
@@ -299,7 +335,10 @@ class Environment:
                     self.environments_successes[global_index] += int(
                         success
                     )
-                self.recorders[global_index].save(success)
+                self.recorders[global_index].save(
+                    was_success=success,
+                    output_directory=rollout_directory,
+                )
                 if (
                     self.number_of_resets[global_index]
                     >= self.number_of_trials
@@ -323,6 +362,7 @@ class Environment:
                             local_index=local_index,
                         ),
                         reward=0.0,
+                        output_directory=rollout_directory,
                     )
             else:
                 self.steps_counts[global_index] += 1
@@ -335,6 +375,7 @@ class Environment:
                         local_index=local_index,
                     ),
                     reward=rewards[local_index],
+                    output_directory=rollout_directory,
                 )
         self.latest_observation = self._unbatch_observation(observation)
         batch_active = any(
@@ -362,12 +403,9 @@ class Environment:
                 BENCHMARK_VERY_HARD_V3.keys()
             ),
         }
-        output_directory = Path(self.output_folder)
+        output_directory = self.rollout_directory
         output_directory.mkdir(parents=True, exist_ok=True)
-        csv_path = (
-            output_directory
-            / f"{self.client_name}_{self.benchmark_id}_results.csv"
-        )
+        csv_path = output_directory / "results.csv"
         environment_data = []
         for index, environment_name in enumerate(self.environments_list):
             successes = self.environments_successes[index]

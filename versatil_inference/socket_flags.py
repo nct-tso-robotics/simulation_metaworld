@@ -73,8 +73,7 @@ class MetaWorldTrajectoryColumn(str, Enum):
     EE_POS_X = "ee_pos_x"
     EE_POS_Y = "ee_pos_y"
     EE_POS_Z = "ee_pos_z"
-    GRIPPER_0 = "gripper_0"
-    GRIPPER_1 = "gripper_1"
+    GRIPPER = "gripper"
 
 
 class BenchmarkName(str, Enum):

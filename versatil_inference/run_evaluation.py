@@ -90,6 +90,9 @@ def run_evaluation(config: EvalConfig) -> None:
     finally:
         server.shutdown()
 
+    rollout_directory = server.environment.rollout_directory
+    rollout_directory.mkdir(parents=True, exist_ok=True)
+    log_filepath = str(rollout_directory / "log.txt")
     _log_results(server=server, config=config, log_filepath=log_filepath)
     logging.info(f"Log saved to: {log_filepath}")
 
