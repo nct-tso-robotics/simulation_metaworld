@@ -9,7 +9,10 @@ version = "3.0.0"
 description = "Collections of robotics environments geared towards benchmarking multi-task and meta reinforcement learning."
 readme = "README.md"
 requires-python = ">= 3.10"
-authors = [{ name = "Ariel Rodriguez", email = "ariel.rodriguezjimenez@nct-dresden.de" }]
+authors = [
+    { name = "Ariel Rodriguez", email = "ariel.rodriguezjimenez@nct-dresden.de" },
+    { name = "Lorenzo Mazza", email = "lorenzo.mazza@nct-dresden.de" }
+]
 license = { text = "MIT License" }
 keywords = ["Reinforcement Learning", "game", "RL", "AI", "gymnasium"]
 classifiers = [
@@ -28,7 +31,9 @@ dependencies = [
     "mujoco>=3.0.0",
     "numpy>=1.18",
     "scipy>=1.4.1",
-    "imageio"
+    "imageio",
+    "draccus",
+    "wandb",
 ]
 
 [project.optional-dependencies]
