@@ -339,17 +339,19 @@ class Environment:
                     was_success=success,
                     output_directory=rollout_directory,
                 )
+                logging.info(
+                    f"Task {global_index} "
+                    f"({self.environments_list[global_index]}): "
+                    f"episode done, success={success}, "
+                    f"trials={self.number_of_resets[global_index]}"
+                    f"/{self.number_of_trials}"
+                )
                 if (
                     self.number_of_resets[global_index]
                     >= self.number_of_trials
                 ):
                     self.active_environments[global_index] = False
                     self.recorders[global_index] = None
-                    logging.info(
-                        f"Task {global_index} "
-                        f"({self.environments_list[global_index]}): "
-                        f"finished all {self.number_of_trials} trials"
-                    )
                 else:
                     self.recently_reset_indices.append(local_index)
                     self.recorders[global_index].reset()

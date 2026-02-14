@@ -23,17 +23,21 @@ class EpisodeRecorder:
     """
 
     BUFFER_SIZE = 10
+    VIDEO_FPS = 10
 
     def __init__(
         self,
         environment_id: str,
         language_instruction: str,
         trajectory_columns: list[str],
+        frame_skip: int = 3,
     ):
         self.safe_instruction = (
             language_instruction.replace(" ", "_").replace("/", "-")
         )
         self.trajectory_columns = trajectory_columns
+        self.frame_skip = frame_skip
+        self.step_counter = 0
         self.frames_buffer: list[np.ndarray] = []
         self.trajectory_rows: list[dict[str, float]] = []
         self.writer: cv2.VideoWriter | None = None
@@ -56,7 +60,7 @@ class EpisodeRecorder:
         height, width = self.frames_buffer[0].shape[:2]
         fourcc = cv2.VideoWriter_fourcc(*VideoCodec.MJPG.value)
         self.writer = cv2.VideoWriter(
-            str(self.filepath), fourcc, 30, (width, height)
+            str(self.filepath), fourcc, self.VIDEO_FPS, (width, height)
         )
 
     def _flush_buffer(self, output_directory: Path) -> None:
@@ -91,11 +95,13 @@ class EpisodeRecorder:
             reward: Reward for this step.
             output_directory: Directory to write the video file to on flush.
         """
-        self.frames_buffer.append(frame)
         trajectory_row["reward"] = reward
         self.trajectory_rows.append(trajectory_row)
-        if len(self.frames_buffer) >= self.BUFFER_SIZE:
-            self._flush_buffer(output_directory)
+        if self.step_counter % self.frame_skip == 0:
+            self.frames_buffer.append(frame)
+            if len(self.frames_buffer) >= self.BUFFER_SIZE:
+                self._flush_buffer(output_directory)
+        self.step_counter += 1
 
     def reset(self) -> None:
         """Release the writer and clear all buffers for a new episode."""
@@ -105,6 +111,7 @@ class EpisodeRecorder:
         self.frames_buffer = []
         self.trajectory_rows = []
         self.filepath = None
+        self.step_counter = 0
 
     def save(self, was_success: bool, output_directory: Path) -> None:
         """Flush remaining frames, rename video with result, write trajectory CSV.
