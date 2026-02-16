@@ -64,6 +64,7 @@ class MetaWorldGymKey(str, Enum):
     AGENT_GRIPPER = "agent_gripper"
     RAW_OBS = "raw_obs"
     FINAL_INFO = "final_info"
+    FINAL_OBSERVATION = "final_observation"
     SUCCESS = "success"
 
 

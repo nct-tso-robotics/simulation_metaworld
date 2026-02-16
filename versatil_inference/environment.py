@@ -335,6 +335,21 @@ class Environment:
                     self.environments_successes[global_index] += int(
                         success
                     )
+                final_observation = information.get(
+                    MetaWorldGymKey.FINAL_OBSERVATION.value
+                )
+                if final_observation is not None:
+                    self.recorders[global_index].add_observation(
+                        frame=final_observation[
+                            MetaWorldGymKey.AGENT_VIEW.value
+                        ][local_index],
+                        trajectory_row=self._build_trajectory_row(
+                            observation=final_observation,
+                            local_index=local_index,
+                        ),
+                        reward=rewards[local_index],
+                        output_directory=rollout_directory,
+                    )
                 self.recorders[global_index].save(
                     was_success=success,
                     output_directory=rollout_directory,
