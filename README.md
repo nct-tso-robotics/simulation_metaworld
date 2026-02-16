@@ -230,13 +230,13 @@ obs, info = env.reset()
 
 ### Policy Server
 
-The `metaworld_policy_server.py` provides a ZMQ-based server for evaluating imitation learning policies against Meta-World benchmarks. The server:
+The `versatil_inference` package provides a ZMQ-based server for evaluating imitation learning policies against Meta-World benchmarks. The server:
 
-- Runs multiple environments in parallel (one per task in the benchmark)
-- Accepts actions from a remote client and returns observations
-- Automatically handles episode resets and tracks success rates
-- Records videos of each episode (success/failure)
-- Generates a `results.csv` report with per-task and overall success rates
+- Runs environments in **parallel batches** (`max_parallel_envs` at a time, not all tasks at once)
+- Accepts actions from a remote VersatIL client and returns observations
+- Automatically handles episode resets, batch transitions, and success tracking
+- Records videos of each episode (success/failure) with frame skipping for reduced storage
+- Generates a `results.csv` report with per-task, per-benchmark, and overall success rates
 
 #### Running the Server
 
@@ -249,48 +249,47 @@ export MUJOCO_GL=egl
 Then start the server:
 
 ```sh
-python metaworld_policy_server.py \
-    --benchmark easy \
-    --output-folder ./evaluation_results \
-    --port 5555 \
+python -m versatil_inference.run_evaluation \
+    --benchmark_name mt50 \
+    --number_of_trials 20 \
+    --max_parallel_envs 10 \
     --resolution 480 \
-    --seed 0 \
-    --num-trials 100
+    --output_folder ./results \
+    --seed 0
 ```
 
 **Arguments:**
-- `--benchmark`: Benchmark to evaluate (`easy`, `medium`, `hard`, `very_hard`, `mt50`)
-- `--output-folder`: Directory for videos and results
-- `--port`: ZMQ socket port (default: 5555)
-- `--resolution`: Image resolution (default: 480)
-- `--seed`: Random seed for reproducibility
-- `--num-trials`: Number of episodes per task (default: 100)
-- `--compression`: Image compression (`raw`, `jpeg`, `png`)
+- `--benchmark_name`: Benchmark to evaluate (`easy`, `medium`, `hard`, `very_hard`, `mt50`)
+- `--number_of_trials`: Number of episodes per task (default: `10`)
+- `--max_parallel_envs`: Maximum environments to run in parallel per batch (default: `10`)
+- `--output_folder`: Directory for rollout videos, trajectory CSVs, and results. If not set, results are saved in the client's checkpoint directory under `rollouts/`
+- `--resolution`: Image resolution (default: `480`)
+- `--seed`: Random seed for reproducibility (default: `0`)
+- `--port`: ZMQ socket port (default: `5555`)
+- `--compression_type`: Image compression (`raw`, `jpeg`, `png`)
+- `--environments_list`: Optional list of specific environment names to evaluate (overrides benchmark)
+- `--use_wandb`: Enable WandB logging (default: `False`)
 
 #### Client Communication
 
-The server uses a request-response protocol over ZMQ. Clients send JSON requests and receive JSON responses.
+The server uses a standardized VersatIL simulation protocol over ZMQ, shared with the Libero server. Clients send JSON requests and receive JSON responses.
 
-**Get Observation:**
-```python
-request = {
-    "route_name": "get_observation",
-    "request_image": True,
-    "request_agent_pos": True,
-    "request_agent_gripper": True,
-    "request_language_instruction": True
-}
-```
+| Route | Description |
+|-------|-------------|
+| `register_client` | Register a policy client (sends client name for output directory naming) |
+| `get_observation` | Get current observations for all active environments |
+| `send_action` | Send per-environment actions and step the simulation |
 
-**Send Action:**
-```python
-request = {
-    "route_name": "send_action",
-    "robot_actions": [[dx, dy, dz, gripper], ...]  # One action per active environment
-}
-```
+**Action format:** 4D vector per environment `[dx, dy, dz, gripper]`
 
-The server returns observations only for active environments (those that haven't completed all trials). The `active_env_indices` field in responses maps action indices to environment indices.
+**Observation response includes:**
+- `status`: Server state (`WAITING_ACTION`, `CREATING_ENV`, `FINISHED`, `ERROR`)
+- `reset_environment_indices`: List of environments that were just reset (episode boundary)
+- `timestep`: Per-environment step counts
+- `agent_view`: Camera image (per environment)
+- `agent_pos`: End-effector position (3D, per environment)
+- `agent_gripper`: Gripper state (1D, per environment)
+- `language_instruction`: Task description string (per environment)
 
 ## Development Roadmap
 
