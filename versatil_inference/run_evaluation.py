@@ -30,7 +30,7 @@ class EvalConfig:
     seed: int = 0
     resolution: int = 480
     number_of_trials: int = 10
-    output_folder: str = "./results"
+    output_folder: str = ""
     environments_list: Optional[list[str]] = None
     ip_address: str = "0.0.0.0"
     port: int = 5555
