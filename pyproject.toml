@@ -34,6 +34,8 @@ dependencies = [
     "imageio",
     "draccus",
     "wandb",
+    "tso-robotics-sockets",
+    "versatil-constants",
 ]
 
 [project.optional-dependencies]

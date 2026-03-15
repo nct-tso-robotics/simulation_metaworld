@@ -10,11 +10,16 @@ import threading
 from typing import Any
 
 import numpy as np
-from imitation_learning_toolkit.sockets.compression import (
+from tso_robotics_sockets import (
     CompressionType,
+    InferenceRequestKey,
+    InferenceResponseKey,
+    ServerRoute,
+    ServerStatus,
+    SocketServer,
+    TransportKey,
     compress_array,
 )
-from imitation_learning_toolkit.sockets.server import SocketServer
 from metaworld.env_dict import (
     ALL_V3_ENVIRONMENTS,
     BENCHMARK_EASY_V3,
@@ -22,17 +27,11 @@ from metaworld.env_dict import (
     BENCHMARK_MEDIUM_V3,
     BENCHMARK_VERY_HARD_V3,
 )
+from versatil_constants.metaworld import MetaWorldCamera, MetaWorldProprioKey
+from versatil_constants.shared import ObsKey
 
 from versatil_inference.environment import Environment
-from versatil_inference.socket_flags import (
-    DEFAULT_CLIENT_NAME,
-    BenchmarkName,
-    MetaWorldObservationKey,
-    MetaWorldRequestKey,
-    MetaWorldResponseKey,
-    MetaWorldRoute,
-    MetaWorldStatus,
-)
+from versatil_inference.socket_flags import DEFAULT_CLIENT_NAME, BenchmarkName
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -98,17 +97,17 @@ class MetaWorldServer(SocketServer):
     def _register_routes(self) -> None:
         """Register all request routes with the socket server."""
         self.add_route(
-            MetaWorldRoute.GET_OBSERVATION.value,
+            ServerRoute.GET_OBSERVATION.value,
             self.handle_request,
             blocking=True,
         )
         self.add_route(
-            MetaWorldRoute.SEND_ACTION.value,
+            ServerRoute.SEND_ACTION.value,
             self.handle_request,
             blocking=True,
         )
         self.add_route(
-            MetaWorldRoute.REGISTER_CLIENT.value,
+            ServerRoute.REGISTER_CLIENT.value,
             self.handle_request,
             blocking=True,
         )
@@ -140,12 +139,12 @@ class MetaWorldServer(SocketServer):
     ) -> tuple[bool, dict]:
         """Store client name on the environment and return status."""
         client_name = request_data.get(
-            MetaWorldRequestKey.CLIENT_NAME.value, DEFAULT_CLIENT_NAME
+            InferenceRequestKey.CLIENT_NAME.value, DEFAULT_CLIENT_NAME
         )
         self.environment.client_name = client_name
         logging.info(f"Client connected: {client_name}")
         return True, {
-            MetaWorldResponseKey.STATUS.value: (
+            TransportKey.STATUS.value: (
                 self.environment.current_status
             ),
         }
@@ -155,48 +154,48 @@ class MetaWorldServer(SocketServer):
     ) -> tuple[bool, dict]:
         """Build multi-env observation response with only the requested keys."""
         environment = self.environment
-        if environment.current_status != MetaWorldStatus.WAITING_ACTION.value:
+        if environment.current_status != ServerStatus.WAITING_ACTION.value:
             return True, {
-                MetaWorldResponseKey.STATUS.value: environment.current_status,
+                TransportKey.STATUS.value: environment.current_status,
             }
         latest_observation = environment.get_latest_observation()
         if not latest_observation:
             return True, {
-                MetaWorldResponseKey.STATUS.value: environment.current_status,
+                TransportKey.STATUS.value: environment.current_status,
             }
         requested_keys = request_data.get(
-            MetaWorldRequestKey.REQUESTED_KEYS.value, []
+            InferenceRequestKey.REQUESTED_KEYS.value, []
         )
         compression_type = request_data.get(
-            MetaWorldRequestKey.COMPRESSION_TYPE.value,
+            InferenceRequestKey.COMPRESSION_TYPE.value,
             self.compression_type,
         )
         requested_keys_set = set(requested_keys)
         response: dict[str, Any] = {
-            MetaWorldResponseKey.STATUS.value: environment.current_status,
-            MetaWorldResponseKey.IMAGE_HEIGHT.value: int(
+            TransportKey.STATUS.value: environment.current_status,
+            InferenceResponseKey.IMAGE_HEIGHT.value: int(
                 environment.resolution
             ),
-            MetaWorldResponseKey.IMAGE_WIDTH.value: int(
+            InferenceResponseKey.IMAGE_WIDTH.value: int(
                 environment.resolution
             ),
-            MetaWorldResponseKey.RESET_ENVIRONMENT_INDICES.value: (
+            InferenceResponseKey.RESET_ENVIRONMENT_INDICES.value: (
                 environment.consume_reset_indices()
             ),
-            MetaWorldResponseKey.TIMESTEP.value: {
+            InferenceResponseKey.TIMESTEP.value: {
                 environment_index: latest_observation[environment_index][
-                    MetaWorldResponseKey.TIMESTEP.value
+                    InferenceResponseKey.TIMESTEP.value
                 ]
                 for environment_index in latest_observation
             },
         }
         for requested_key in requested_keys_set:
             match requested_key:
-                case MetaWorldObservationKey.AGENTVIEW.value:
+                case MetaWorldCamera.AGENTVIEW.value:
                     compressed_images = {}
                     for environment_index in latest_observation:
                         image = latest_observation[environment_index].get(
-                            MetaWorldObservationKey.AGENTVIEW.value
+                            MetaWorldCamera.AGENTVIEW.value
                         )
                         if image is not None:
                             if image.dtype != np.uint8:
@@ -208,78 +207,78 @@ class MetaWorldServer(SocketServer):
                                     as_base64=True,
                                 )
                             )
-                    response[MetaWorldObservationKey.AGENTVIEW.value] = (
+                    response[MetaWorldCamera.AGENTVIEW.value] = (
                         compressed_images
                     )
-                case MetaWorldObservationKey.EE_POS_ACTION.value:
+                case MetaWorldProprioKey.EE_POS_ACTION.value:
                     positions = {}
                     for environment_index in latest_observation:
                         position = latest_observation[
                             environment_index
-                        ].get(MetaWorldObservationKey.EE_POS_ACTION.value)
+                        ].get(MetaWorldProprioKey.EE_POS_ACTION.value)
                         if position is not None:
                             positions[environment_index] = position.tolist()
-                    response[MetaWorldObservationKey.EE_POS_ACTION.value] = (
+                    response[MetaWorldProprioKey.EE_POS_ACTION.value] = (
                         positions
                     )
-                case MetaWorldObservationKey.GRIPPER_STATE_ACTION.value:
+                case MetaWorldProprioKey.GRIPPER_STATE_ACTION.value:
                     grippers = {}
                     for environment_index in latest_observation:
                         gripper = latest_observation[
                             environment_index
                         ].get(
-                            MetaWorldObservationKey.GRIPPER_STATE_ACTION.value
+                            MetaWorldProprioKey.GRIPPER_STATE_ACTION.value
                         )
                         if gripper is not None:
                             grippers[environment_index] = gripper.tolist()
                     response[
-                        MetaWorldObservationKey.GRIPPER_STATE_ACTION.value
+                        MetaWorldProprioKey.GRIPPER_STATE_ACTION.value
                     ] = grippers
-                case MetaWorldObservationKey.LANGUAGE_INSTRUCTION.value:
+                case ObsKey.LANGUAGE.value:
                     language_instructions = {}
                     for environment_index in latest_observation:
                         language_instructions[environment_index] = (
                             latest_observation[environment_index].get(
-                                MetaWorldObservationKey.LANGUAGE_INSTRUCTION.value,
+                                ObsKey.LANGUAGE.value,
                                 "",
                             )
                         )
                     response[
-                        MetaWorldObservationKey.LANGUAGE_INSTRUCTION.value
+                        ObsKey.LANGUAGE.value
                     ] = language_instructions
         return True, response
 
     def _handle_send_action(self, request_data: dict) -> tuple[bool, dict]:
         """Forward actions to the environment."""
         environment = self.environment
-        if environment.current_status != MetaWorldStatus.WAITING_ACTION.value:
+        if environment.current_status != ServerStatus.WAITING_ACTION.value:
             return True, {
-                MetaWorldResponseKey.STATUS.value: environment.current_status,
+                TransportKey.STATUS.value: environment.current_status,
             }
         raw_actions = request_data.get(
-            MetaWorldRequestKey.ACTIONS.value, {}
+            InferenceRequestKey.ACTIONS.value, {}
         )
         actions = {int(key): value for key, value in raw_actions.items()}
         environment.step(actions=actions)
         return True, {
-            MetaWorldResponseKey.STATUS.value: environment.current_status,
+            TransportKey.STATUS.value: environment.current_status,
         }
 
     def handle_request(self, request_data: dict) -> tuple[bool, dict]:
         """Dispatch request to the appropriate handler based on route."""
         route_name = request_data.get(
-            MetaWorldRequestKey.ROUTE_NAME.value, None
+            TransportKey.ROUTE_NAME.value, None
         )
         match route_name:
-            case MetaWorldRoute.GET_OBSERVATION.value:
+            case ServerRoute.GET_OBSERVATION.value:
                 return self._handle_get_observation(request_data)
-            case MetaWorldRoute.SEND_ACTION.value:
+            case ServerRoute.SEND_ACTION.value:
                 return self._handle_send_action(request_data)
-            case MetaWorldRoute.REGISTER_CLIENT.value:
+            case ServerRoute.REGISTER_CLIENT.value:
                 return self._handle_register_client(request_data)
             case _:
                 return False, {
-                    MetaWorldResponseKey.ERROR_MSG.value: (
+                    TransportKey.ERROR_MSG.value: (
                         f"Unknown route: {route_name}"
                     ),
                 }
@@ -290,13 +289,13 @@ class MetaWorldServer(SocketServer):
         request = json.loads(message)
         success, response = self.handle_request(request)
         if not success:
-            response[MetaWorldResponseKey.STATUS.value] = (
-                MetaWorldStatus.ERROR.value
+            response[TransportKey.STATUS.value] = (
+                ServerStatus.ERROR.value
             )
         self.reply_socket.send_string(json.dumps(response))
         if (
-            response.get(MetaWorldResponseKey.STATUS.value)
-            == MetaWorldStatus.FINISHED.value
+            response.get(TransportKey.STATUS.value)
+            == ServerStatus.FINISHED.value
         ):
             self.environment.close()
         return response

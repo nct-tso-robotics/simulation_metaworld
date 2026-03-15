@@ -24,12 +24,6 @@ To install Meta-World, create a conda environment and install the dependencies:
 mamba create -n metaworld python=3.11
 mamba activate metaworld
 
-# Install imitation-learning-toolkit (required dependency)
-git clone https://gitlab.com/nct_tso_public/imitation-learning-toolkit.git
-cd imitation-learning-toolkit
-pip install -e .
-cd ..
-
 # Install Meta-World
 git clone https://gitlab.com/nct_tso_public/robot-simulation/metaworldplus.git
 cd metaworldplus
