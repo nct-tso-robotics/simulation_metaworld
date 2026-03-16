@@ -1,36 +1,64 @@
-[![Python](https://img.shields.io/pypi/pyversions/metaworld.svg)](https://badge.fury.io/py/metaworld)
-[![PyPI](https://badge.fury.io/py/metaworld.svg)](https://badge.fury.io/py/metaworld.svg)
-[![arXiv](https://img.shields.io/badge/arXiv-2505.11289-b31b1b.svg)](https://arxiv.org/pdf/2505.11289)
-[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://pre-commit.com/)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+# Meta-World+ with Socket Server Integration
 
-> **Fork Information**
-> This repository is forked from [Farama-Foundation/Metaworld](https://github.com/Farama-Foundation/Metaworld)
-> Based on commit: [`918cd0d3abb6c45f213d72730a06ef119d84218e`](https://github.com/Farama-Foundation/Metaworld/commit/918cd0d3abb6c45f213d72730a06ef119d84218e)
+> Fork of [Meta-World+](https://github.com/Farama-Foundation/Metaworld) (McLean et al., 2025).
 
-<p align="center">
-    <img src="https://github.com/reginald-mclean/Metaworld/blob/newReadMe/metaworld-text-banner.svg" width="500px"/>
-</p>
+This repository integrates the **Meta-World+** simulation framework with a ZMQ-based Socket Server that enables remote policy evaluation. The server can be used together with a Policy Client from the [VersatIL library](https://gitlab.com/nct_tso_public/versatil), allowing the policy learning library to remain independent of the simulation engine.
 
-Meta-World is an open source benchmark for developing and evaluating multi-task and meta reinforcement learning algorithms for continuous control robotic manipulation environments, with various benchmarks to evaluate different aspects of reinforcement learning algorithms.
+## Architecture Overview
 
-The documentation website is at [metaworld.farama.org](https://metaworld.farama.org), and we have a public discord server (which we also use to coordinate development work) that you can join here: https://discord.gg/bnJ6kubTg6
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                           Machine A (GPU Server)                            │
+│  ┌───────────────────────────────────────────────────────────────────────┐  │
+│  │                     VersatIL Policy Client                            │  │
+│  │  - Loads trained checkpoint                                           │  │
+│  │  - Receives observations via ZMQ                                      │  │
+│  │  - Computes actions using the policy                                  │  │
+│  │  - Sends actions back to simulation server                            │  │
+│  └───────────────────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                    │
+                              ZMQ Socket
+                           (TCP connection)
+                                    │
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        Machine B (Simulation Server)                        │
+│  ┌───────────────────────────────────────────────────────────────────────┐  │
+│  │                   Meta-World+ Policy Server                           │  │
+│  │  - Runs Meta-World+ simulation environment                            │  │
+│  │  - Handles environment resets and stepping                            │  │
+│  │  - Sends observations (images, proprioception)                        │  │
+│  │  - Receives and executes actions                                      │  │
+│  │  - Tracks episode success/failure                                     │  │
+│  └───────────────────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
 
 ## Installation
 
-To install Meta-World, create a conda environment and install the dependencies:
+### Prerequisites
 
-```sh
-mamba create -n metaworld python=3.11
-mamba activate metaworld
+- Python 3.10+
+- Conda/Mamba (for environment management)
 
-# Install Meta-World
-git clone https://gitlab.com/nct_tso_public/robot-simulation/metaworldplus.git
-cd metaworldplus
-pip install -e .
-```
+### Setup Steps
 
-We support and test for Python 3.8, 3.9, 3.10, 3.11 on Linux and macOS. We will accept PRs related to Windows, but do not officially support it.
+1. **Create a mamba environment and install dependencies:**
+   ```bash
+   mamba create -n metaworld python=3.11
+   mamba activate metaworld
+   ```
+
+2. **Clone and install:**
+   ```bash
+   git clone https://gitlab.com/nct_tso_public/robot-simulation/metaworldplus.git
+   cd metaworldplus
+   pip install -e .
+   ```
+
+### Communication Dependencies
+
+This project uses [tso-robotics-sockets](https://github.com/Lorenzo-Mazza/tso_robotics_sockets) for ZMQ socket communication and [versatil-constants](https://github.com/Lorenzo-Mazza/versatil_constants) for shared domain constants. Both are installed automatically via `pyproject.toml`.
 
 ## API
 

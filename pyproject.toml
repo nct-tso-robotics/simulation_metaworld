@@ -10,8 +10,17 @@ description = "Collections of robotics environments geared towards benchmarking 
 readme = "README.md"
 requires-python = ">= 3.10"
 authors = [
+    { name = "Reginald McLean" },
+    { name = "Evangelos Chatzaroulas" },
+    { name = "Luc McCutcheon" },
+    { name = "Frank Röder" },
+    { name = "Tianhe Yu" },
+    { name = "J K Terry" },
+    { name = "Pablo Samuel Castro" },
+]
+maintainers = [
+    { name = "Lorenzo Mazza", email = "lorenzo.mazza@nct-dresden.de" },
     { name = "Ariel Rodriguez", email = "ariel.rodriguezjimenez@nct-dresden.de" },
-    { name = "Lorenzo Mazza", email = "lorenzo.mazza@nct-dresden.de" }
 ]
 license = { text = "MIT License" }
 keywords = ["Reinforcement Learning", "game", "RL", "AI", "gymnasium"]
