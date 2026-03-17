@@ -20,7 +20,7 @@ from tso_robotics_sockets import InferenceResponseKey, ServerStatus
 from versatil_constants.metaworld import MetaWorldCamera, MetaWorldProprioKey
 from versatil_constants.shared import ObsKey
 
-from versatil_inference.socket_flags import (
+from versatil_inference.constants import (
     DEFAULT_CLIENT_NAME,
     METAWORLD_GYM_ENVIRONMENT_ID,
     BenchmarkName,
@@ -47,21 +47,27 @@ class Environment:
         benchmark_id: str,
         seed: int,
         resolution: int,
-        number_of_trials: int,
+        num_trials_per_task: int,
         output_folder: str,
         max_parallel_envs: int = 10,
         vector_strategy: str = "sync",
         environments_list: list[str] | None = None,
+        start_task_index: int = 0,
+        prior_successes: int = 0,
+        prior_episodes: int = 0,
     ):
         self.environments_list = environments_list or []
         self.current_status = ServerStatus.CREATING_ENV.value
         self.seed = seed
         self.benchmark_id = benchmark_id
-        self.number_of_trials = number_of_trials
+        self.num_trials_per_task = num_trials_per_task
         self.output_folder = output_folder
         self.vector_strategy = vector_strategy
         self.resolution = resolution
         self.max_parallel_envs = max_parallel_envs
+        self.start_task_index = start_task_index
+        self.prior_successes = prior_successes
+        self.prior_episodes = prior_episodes
         self.vectorized_environment = None
         self.client_name = DEFAULT_CLIENT_NAME
         self.recently_reset_indices: list[int] = []
@@ -120,13 +126,22 @@ class Environment:
     def initialize(self) -> None:
         """Create the first batch of environments and perform initial setup.
 
+        When start_task_index > 0, skips earlier tasks to resume evaluation.
         Intended to run in a background thread. Sets status to WAITING_ACTION
         when complete.
         """
-        batch_size = min(
-            self.max_parallel_envs, self.number_of_environments
+        for i in range(self.start_task_index):
+            self.active_environments[i] = False
+        end = min(
+            self.start_task_index + self.max_parallel_envs,
+            self.number_of_environments,
         )
-        self._batch_global_indices = list(range(batch_size))
+        self._batch_global_indices = list(range(self.start_task_index, end))
+        if self.start_task_index > 0:
+            logging.info(
+                f"Resuming from task {self.start_task_index} "
+                f"(prior: {self.prior_successes}/{self.prior_episodes})"
+            )
         self._create_batch_vectorized_environment()
         self.current_status = ServerStatus.WAITING_ACTION.value
 
@@ -360,11 +375,11 @@ class Environment:
                     f"({self.environments_list[global_index]}): "
                     f"episode done, success={success}, "
                     f"trials={self.number_of_resets[global_index]}"
-                    f"/{self.number_of_trials}"
+                    f"/{self.num_trials_per_task}"
                 )
                 if (
                     self.number_of_resets[global_index]
-                    >= self.number_of_trials
+                    >= self.num_trials_per_task
                 ):
                     self.active_environments[global_index] = False
                     self.recorders[global_index] = None
@@ -424,6 +439,7 @@ class Environment:
         output_directory = self.rollout_directory
         output_directory.mkdir(parents=True, exist_ok=True)
         csv_path = output_directory / "results.csv"
+        start = self.start_task_index
         environment_data = []
         for index, environment_name in enumerate(self.environments_list):
             successes = self.environments_successes[index]
@@ -493,13 +509,28 @@ class Environment:
                         ]
                     )
             writer.writerow([])
+            combined_successes = total_successes + self.prior_successes
+            combined_episodes = total_trials + self.prior_episodes
+            combined_rate = (
+                combined_successes / combined_episodes
+                if combined_episodes > 0
+                else 0.0
+            )
             writer.writerow(
                 [
                     "overall",
-                    f"{total_successes}/{total_trials}",
-                    f"{overall_success_rate:.4f}",
+                    f"{combined_successes}/{combined_episodes}",
+                    f"{combined_rate:.4f}",
                 ]
             )
+            if self.prior_episodes > 0:
+                writer.writerow(
+                    [
+                        "prior (from resumed run)",
+                        f"{self.prior_successes}/{self.prior_episodes}",
+                        "",
+                    ]
+                )
         logging.info(f"Results saved to {csv_path}")
 
     def close(self) -> None:

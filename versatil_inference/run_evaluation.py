@@ -12,7 +12,7 @@ import wandb
 from tso_robotics_sockets import ServerStatus, TransportKey
 
 from versatil_inference.server import MetaWorldServer
-from versatil_inference.socket_flags import BenchmarkName
+from versatil_inference.constants import BenchmarkName
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -24,10 +24,10 @@ DATE_TIME = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
 @dataclass
 class EvalConfig:
     """Configuration for MetaWorld evaluation."""
-    benchmark_name: str = BenchmarkName.MT50.value
+    task_suite_name: str = BenchmarkName.MT50.value
     seed: int = 0
     resolution: int = 480
-    number_of_trials: int = 10
+    num_trials_per_task: int = 10
     output_folder: str = ""
     environments_list: Optional[list[str]] = None
     ip_address: str = "0.0.0.0"
@@ -39,6 +39,9 @@ class EvalConfig:
     wandb_project: str = "metaworld-eval"
     wandb_entity: str = ""
     max_parallel_envs: int = 10
+    start_task_index: int = 0
+    prior_successes: int = 0
+    prior_episodes: int = 0
 
 
 def run_evaluation(config: EvalConfig) -> None:
@@ -47,7 +50,7 @@ def run_evaluation(config: EvalConfig) -> None:
     Args:
         config: Evaluation configuration.
     """
-    run_id = f"EVAL-metaworld-{config.benchmark_name}-{DATE_TIME}"
+    run_id = f"EVAL-metaworld-{config.task_suite_name}-{DATE_TIME}"
     if config.run_id_note:
         run_id += f"--{config.run_id_note}"
     os.makedirs(config.local_log_dir, exist_ok=True)
@@ -62,16 +65,19 @@ def run_evaluation(config: EvalConfig) -> None:
         ip_address=config.ip_address,
         port=config.port,
         compression_type=config.compression_type,
-        benchmark_name=config.benchmark_name,
+        benchmark_name=config.task_suite_name,
         seed=config.seed,
         resolution=config.resolution,
-        number_of_trials=config.number_of_trials,
+        num_trials_per_task=config.num_trials_per_task,
         output_folder=config.output_folder,
         environments_list=config.environments_list,
         max_parallel_envs=config.max_parallel_envs,
+        start_task_index=config.start_task_index,
+        prior_successes=config.prior_successes,
+        prior_episodes=config.prior_episodes,
     )
     logging.info(
-        f"Benchmark: {config.benchmark_name}, "
+        f"Benchmark: {config.task_suite_name}, "
         f"Waiting for client on tcp://{config.ip_address}:{config.port}"
     )
 
@@ -111,12 +117,12 @@ def _log_results(
     if config.use_wandb:
         wandb.config.update({
             "client_name": environment.client_name,
-            "benchmark_name": config.benchmark_name,
+            "benchmark_name": config.task_suite_name,
         })
     total_successes = 0
     total_trials = 0
     with open(log_filepath, "w") as log_file:
-        log_file.write(f"Benchmark: {config.benchmark_name}\n\n")
+        log_file.write(f"Benchmark: {config.task_suite_name}\n\n")
         for index, environment_name in enumerate(
             environment.environments_list
         ):
@@ -139,20 +145,31 @@ def _log_results(
         overall_rate = (
             total_successes / total_trials if total_trials > 0 else 0.0
         )
-        log_file.write(
-            f"\nTotal: {total_successes}/{total_trials}\n"
+        combined_successes = total_successes + config.prior_successes
+        combined_episodes = total_trials + config.prior_episodes
+        combined_rate = (
+            combined_successes / combined_episodes
+            if combined_episodes > 0
+            else 0.0
         )
-        log_file.write(f"Overall success rate: {overall_rate:.4f}\n")
+        log_file.write(
+            f"\nTotal: {combined_successes}/{combined_episodes}\n"
+        )
+        log_file.write(f"Overall success rate: {combined_rate:.4f}\n")
+        if config.prior_episodes > 0:
+            log_file.write(
+                f"(includes prior: {config.prior_successes}/{config.prior_episodes})\n"
+            )
     if config.use_wandb:
         wandb.log(
             {
-                "success_rate/total": overall_rate,
-                "num_episodes/total": total_trials,
+                "success_rate/total": combined_rate,
+                "num_episodes/total": combined_episodes,
             }
         )
     logging.info(
-        f"Final success rate: {overall_rate * 100:.1f}% "
-        f"({total_successes}/{total_trials})"
+        f"Final success rate: {combined_rate * 100:.1f}% "
+        f"({combined_successes}/{combined_episodes})"
     )
 
 
