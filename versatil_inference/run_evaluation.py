@@ -9,12 +9,10 @@ from typing import Optional
 import draccus
 import wandb
 
+from tso_robotics_sockets import ServerStatus, TransportKey
+
 from versatil_inference.server import MetaWorldServer
-from versatil_inference.socket_flags import (
-    BenchmarkName,
-    MetaWorldResponseKey,
-    MetaWorldStatus,
-)
+from versatil_inference.socket_flags import BenchmarkName
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -81,8 +79,8 @@ def run_evaluation(config: EvalConfig) -> None:
         while True:
             response = server.handle_client_request()
             if (
-                response.get(MetaWorldResponseKey.STATUS.value)
-                == MetaWorldStatus.FINISHED.value
+                response.get(TransportKey.STATUS.value)
+                == ServerStatus.FINISHED.value
             ):
                 break
     except KeyboardInterrupt:

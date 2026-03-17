@@ -16,14 +16,15 @@ from metaworld.env_dict import (
 )
 
 from versatil_inference.episode_recorder import EpisodeRecorder
+from tso_robotics_sockets import InferenceResponseKey, ServerStatus
+from versatil_constants.metaworld import MetaWorldCamera, MetaWorldProprioKey
+from versatil_constants.shared import ObsKey
+
 from versatil_inference.socket_flags import (
     DEFAULT_CLIENT_NAME,
     METAWORLD_GYM_ENVIRONMENT_ID,
     BenchmarkName,
     MetaWorldGymKey,
-    MetaWorldObservationKey,
-    MetaWorldResponseKey,
-    MetaWorldStatus,
     MetaWorldTrajectoryColumn,
 )
 
@@ -53,7 +54,7 @@ class Environment:
         environments_list: list[str] | None = None,
     ):
         self.environments_list = environments_list or []
-        self.current_status = MetaWorldStatus.CREATING_ENV.value
+        self.current_status = ServerStatus.CREATING_ENV.value
         self.seed = seed
         self.benchmark_id = benchmark_id
         self.number_of_trials = number_of_trials
@@ -127,7 +128,7 @@ class Environment:
         )
         self._batch_global_indices = list(range(batch_size))
         self._create_batch_vectorized_environment()
-        self.current_status = MetaWorldStatus.WAITING_ACTION.value
+        self.current_status = ServerStatus.WAITING_ACTION.value
 
     def _create_batch_vectorized_environment(self) -> None:
         """Create a vectorized gymnasium environment for the current batch."""
@@ -210,24 +211,24 @@ class Environment:
         for local_index in active_local_indices:
             global_index = self._batch_global_indices[local_index]
             result[local_index] = {
-                MetaWorldObservationKey.AGENTVIEW.value: (
+                MetaWorldCamera.AGENTVIEW.value: (
                     observation[MetaWorldGymKey.AGENT_VIEW.value][local_index]
                     if MetaWorldGymKey.AGENT_VIEW.value in observation
                     else None
                 ),
-                MetaWorldObservationKey.EE_POS_ACTION.value: (
+                MetaWorldProprioKey.EE_POS_ACTION.value: (
                     observation[MetaWorldGymKey.AGENT_POS.value][local_index]
                     if MetaWorldGymKey.AGENT_POS.value in observation
                     else None
                 ),
-                MetaWorldObservationKey.GRIPPER_STATE_ACTION.value: (
+                MetaWorldProprioKey.GRIPPER_STATE_ACTION.value: (
                     observation[MetaWorldGymKey.AGENT_GRIPPER.value][
                         local_index
                     ]
                     if MetaWorldGymKey.AGENT_GRIPPER.value in observation
                     else None
                 ),
-                MetaWorldObservationKey.LANGUAGE_INSTRUCTION.value: (
+                ObsKey.LANGUAGE.value: (
                     TASK_DESCRIPTIONS[self.environments_list[global_index]]
                 ),
             }
@@ -281,7 +282,7 @@ class Environment:
         for local_index in list(latest_observation.keys()):
             global_index = self._batch_global_indices[local_index]
             latest_observation[local_index][
-                MetaWorldResponseKey.TIMESTEP.value
+                InferenceResponseKey.TIMESTEP.value
             ] = self.steps_counts[global_index]
         return latest_observation
 
@@ -300,7 +301,7 @@ class Environment:
         Returns:
             Per-environment observation dicts with timestep info.
         """
-        if self.current_status == MetaWorldStatus.FINISHED.value:
+        if self.current_status == ServerStatus.FINISHED.value:
             return {}
 
         batch_size = len(self._batch_global_indices)
@@ -400,14 +401,14 @@ class Environment:
             for global_index in self._batch_global_indices
         )
         if batch_active:
-            self.current_status = MetaWorldStatus.WAITING_ACTION.value
+            self.current_status = ServerStatus.WAITING_ACTION.value
         else:
             has_more = self._advance_to_next_batch()
             if has_more:
-                self.current_status = MetaWorldStatus.WAITING_ACTION.value
+                self.current_status = ServerStatus.WAITING_ACTION.value
             else:
                 self._write_results_csv()
-                self.current_status = MetaWorldStatus.FINISHED.value
+                self.current_status = ServerStatus.FINISHED.value
         return self.get_latest_observation()
 
     def _write_results_csv(self) -> None:
