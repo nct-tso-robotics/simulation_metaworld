@@ -44,7 +44,7 @@ dependencies = [
     "draccus",
     "wandb",
     "tso-robotics-sockets",
-    "versatil-constants",
+    "versatil-constants>=0.2.0",
 ]
 
 [project.optional-dependencies]

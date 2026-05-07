@@ -31,7 +31,7 @@ from versatil_constants.metaworld import MetaWorldCamera, MetaWorldProprioKey
 from versatil_constants.shared import ActionComponent, ObsKey
 
 from versatil_inference.environment import Environment
-from versatil_inference.socket_flags import DEFAULT_CLIENT_NAME, BenchmarkName
+from versatil_inference.constants import DEFAULT_CLIENT_NAME, BenchmarkName
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -53,10 +53,13 @@ class MetaWorldServer(SocketServer):
         compression_type: str = CompressionType.RAW.value,
         benchmark_name: str = "",
         seed: int = 0,
-        number_of_trials: int = 10,
+        num_trials_per_task: int = 10,
         output_folder: str = "",
         environments_list: list[str] | None = None,
         max_parallel_envs: int = 10,
+        start_task_index: int = 0,
+        prior_successes: int = 0,
+        prior_episodes: int = 0,
     ):
         """Initialize the server and start environment creation in background.
 
@@ -67,10 +70,13 @@ class MetaWorldServer(SocketServer):
             compression_type: Image compression method for responses.
             benchmark_name: MetaWorld benchmark difficulty level.
             seed: Random seed for environment initialization.
-            number_of_trials: Number of evaluation episodes per task.
+            num_trials_per_task: Number of evaluation episodes per task.
             output_folder: Directory for rollout recordings.
             environments_list: Explicit list of environment names to evaluate.
             max_parallel_envs: Maximum environments running simultaneously.
+            start_task_index: Global task index to resume from (skip earlier tasks).
+            prior_successes: Number of successes from previous run (for logging).
+            prior_episodes: Number of episodes from previous run (for logging).
         """
         super().__init__(ip_address=ip_address, port=port)
         self.resolution = resolution
@@ -83,10 +89,13 @@ class MetaWorldServer(SocketServer):
             benchmark_id=benchmark_name,
             seed=seed,
             resolution=resolution,
-            number_of_trials=number_of_trials,
+            num_trials_per_task=num_trials_per_task,
             output_folder=output_folder,
             environments_list=resolved_environments_list,
             max_parallel_envs=max_parallel_envs,
+            start_task_index=start_task_index,
+            prior_successes=prior_successes,
+            prior_episodes=prior_episodes,
         )
         self._register_routes()
         thread = threading.Thread(
