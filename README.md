@@ -2,7 +2,14 @@
 
 > Fork of [Meta-World+](https://github.com/Farama-Foundation/Metaworld) (McLean et al., 2025).
 
-This repository integrates the **Meta-World+** simulation framework with a ZMQ-based Socket Server that enables remote policy evaluation. The server can be used together with a Policy Client from the [VersatIL library](https://gitlab.com/nct_tso_public/versatil), allowing the policy learning library to remain independent of the simulation engine.
+This repository integrates the **Meta-World+** simulation framework with a ZMQ-based Socket Server that enables remote policy evaluation. The server can be used together with a Policy Client from the VersatIL library, allowing the policy learning library to remain independent of the simulation engine.
+
+## License and Credits
+
+This repository is distributed under the MIT license inherited from
+Meta-World. It is a VersatIL socket-server integration fork of
+[Meta-World+](https://github.com/Farama-Foundation/Metaworld). Assets and
+benchmark code retain their upstream terms and citation requirements.
 
 ## Architecture Overview
 
@@ -39,7 +46,7 @@ This repository integrates the **Meta-World+** simulation framework with a ZMQ-b
 ### Prerequisites
 
 - Python 3.10+
-- Conda/Mamba (for environment management)
+- Mamba (for environment management)
 
 ### Setup Steps
 
@@ -51,7 +58,7 @@ This repository integrates the **Meta-World+** simulation framework with a ZMQ-b
 
 2. **Clone and install:**
    ```bash
-   git clone https://gitlab.com/nct_tso_public/robot-simulation/metaworldplus.git
+   git clone https://github.com/nct-tso-robotics/simulation_metaworld.git
    cd metaworldplus
    pip install -e .
    ```
