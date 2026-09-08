@@ -59,7 +59,12 @@ include-package-data = true
 metaworld = ["py.typed"]
 
 [tool.setuptools.packages.find]
-include = ["metaworld", "metaworld.*"]
+include = [
+    "metaworld",
+    "metaworld.*",
+    "versatil_inference",
+    "versatil_inference.*",
+]
 
 # Linters and Test tools #######################################################
 [tool.black]
