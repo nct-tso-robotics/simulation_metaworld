@@ -280,6 +280,27 @@ class Environment:
             MetaWorldTrajectoryColumn.GRIPPER.value: float(gripper[0]),
         }
 
+    def _build_single_trajectory_row(
+        self, observation: dict
+    ) -> dict[str, float]:
+        """Build a trajectory row from one unbatched observation."""
+        end_effector_position = observation[
+            MetaWorldGymKey.AGENT_POS.value
+        ]
+        gripper = observation[MetaWorldGymKey.AGENT_GRIPPER.value]
+        return {
+            MetaWorldTrajectoryColumn.EE_POS_X.value: float(
+                end_effector_position[0]
+            ),
+            MetaWorldTrajectoryColumn.EE_POS_Y.value: float(
+                end_effector_position[1]
+            ),
+            MetaWorldTrajectoryColumn.EE_POS_Z.value: float(
+                end_effector_position[2]
+            ),
+            MetaWorldTrajectoryColumn.GRIPPER.value: float(gripper[0]),
+        }
+
     def _get_active_local_indices(self) -> list[int]:
         """Return batch-local indices of active environments."""
         return [
@@ -351,18 +372,36 @@ class Environment:
                     self.environments_successes[global_index] += int(
                         success
                     )
-                final_observation = information.get(
+                final_observations = information.get(
                     MetaWorldGymKey.FINAL_OBSERVATION.value
                 )
-                if final_observation is not None:
-                    self.recorders[global_index].add_observation(
-                        frame=final_observation[
+                if final_observations is not None:
+                    # Gymnasium >=1.0 stores final observations as an object
+                    # array containing one unbatched dict per environment.
+                    # Older versions exposed a dict of batched arrays.
+                    if isinstance(final_observations, dict):
+                        final_frame = final_observations[
                             MetaWorldGymKey.AGENT_VIEW.value
-                        ][local_index],
-                        trajectory_row=self._build_trajectory_row(
-                            observation=final_observation,
-                            local_index=local_index,
-                        ),
+                        ][local_index]
+                        final_trajectory_row = (
+                            self._build_trajectory_row(
+                                observation=final_observations,
+                                local_index=local_index,
+                            )
+                        )
+                    else:
+                        final_observation = final_observations[local_index]
+                        final_frame = final_observation[
+                            MetaWorldGymKey.AGENT_VIEW.value
+                        ]
+                        final_trajectory_row = (
+                            self._build_single_trajectory_row(
+                                observation=final_observation
+                            )
+                        )
+                    self.recorders[global_index].add_observation(
+                        frame=final_frame,
+                        trajectory_row=final_trajectory_row,
                         reward=rewards[local_index],
                         output_directory=rollout_directory,
                     )

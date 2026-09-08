@@ -124,6 +124,9 @@ dmypy.json
 # metaworld-specific stuff below this line
 MUJOCO_LOG.TXT
 
+# Runtime/output directories
+wandb/
+
 # Other IDEs and editors
 *.sublime-project
 *.sublime-workspace

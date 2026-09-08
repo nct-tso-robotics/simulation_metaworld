@@ -99,9 +99,17 @@ class MetaWorldServer(SocketServer):
         )
         self._register_routes()
         thread = threading.Thread(
-            target=self.environment.initialize, daemon=True
+            target=self._initialize_environment, daemon=True
         )
         thread.start()
+
+    def _initialize_environment(self) -> None:
+        """Initialize environments and expose failures to the client."""
+        try:
+            self.environment.initialize()
+        except Exception:
+            logging.exception("MetaWorld environment initialization failed")
+            self.environment.current_status = ServerStatus.ERROR.value
 
     def _register_routes(self) -> None:
         """Register all request routes with the socket server."""
@@ -318,12 +326,21 @@ class MetaWorldServer(SocketServer):
     def handle_client_request(self) -> dict:
         """Receive a client request, dispatch it, and send the response."""
         message = self.reply_socket.recv_string()
-        request = json.loads(message)
-        success, response = self.handle_request(request)
-        if not success:
-            response[TransportKey.STATUS.value] = (
-                ServerStatus.ERROR.value
-            )
+        try:
+            request = json.loads(message)
+            success, response = self.handle_request(request)
+            if not success:
+                response[TransportKey.STATUS.value] = (
+                    ServerStatus.ERROR.value
+                )
+        except Exception as error:
+            logging.exception("MetaWorld request handler failed")
+            response = {
+                TransportKey.STATUS.value: ServerStatus.ERROR.value,
+                TransportKey.ERROR_MSG.value: (
+                    f"{type(error).__name__}: {error}"
+                ),
+            }
         self.reply_socket.send_string(json.dumps(response))
         if (
             response.get(TransportKey.STATUS.value)
